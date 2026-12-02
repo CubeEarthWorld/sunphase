@@ -371,14 +371,13 @@ fn parse_mod_minutes(s: &str) -> Option<(i32, i32)> {
     }
     let after_w = if first == "و" {
         words[1..].join(" ")
-    } else if let Some(stripped) = first.strip_prefix('و') {
+    } else {
+        let stripped = first.strip_prefix('و')?;
         if words.len() == 1 {
             stripped.to_string()
         } else {
             format!("{stripped} {}", words[1..].join(" "))
         }
-    } else {
-        return None;
     };
     let clean = after_w.trim();
     let m = match clean {
@@ -587,31 +586,28 @@ pub fn language() -> Language {
         "عشر",
     ]);
     let teen_11_19 = format!(
-        "(?:{}|{}|{})",
+        "(?:{}|{}|(?:{}|{})\\s+{})",
         ar_alt(&["AحدY عشرH", "AحدY عشر"]),
         ar_alt(&["Aحد عشرH", "Aحد عشر"]),
-        format!(
-            "(?:{}|{})\\s+{}",
-            ar_w("Aثن(?:ا|Y|تا|تY)"),
-            ar_alt(&[
-                "ثلاثH",
-                "AربعH",
-                "خمسH",
-                "ستH",
-                "سبعH",
-                "ثمانY",
-                "ثمانيH",
-                "تسعH",
-                "ثلاث",
-                "Aربع",
-                "خمس",
-                "ست",
-                "سبع",
-                "ثمان",
-                "تسع",
-            ]),
-            ar_alt(&["عشرH", "عشر"]),
-        )
+        ar_w("Aثن(?:ا|Y|تا|تY)"),
+        ar_alt(&[
+            "ثلاثH",
+            "AربعH",
+            "خمسH",
+            "ستH",
+            "سبعH",
+            "ثمانY",
+            "ثمانيH",
+            "تسعH",
+            "ثلاث",
+            "Aربع",
+            "خمس",
+            "ست",
+            "سبع",
+            "ثمان",
+            "تسع",
+        ]),
+        ar_alt(&["عشرH", "عشر"]),
     );
     let dec_20_50 = ar_alt(&[
         "عشرون",
@@ -721,12 +717,9 @@ pub fn language() -> Language {
     );
     let ord_1_31 = format!("(?:{ord_21_31}|{ord_11_19}|{ord_20_30}|{ord_1_10})");
     let day_card_words = format!(
-        "(?:{}|{teen_11_19}|{}|{unit_1_9})",
-        format!(
-            "(?:{unit_1_9}\\s+{}\\s*{})",
-            ar_w("و"),
-            ar_alt(&["عشرون", "عشرين", "ثلاثون", "ثلاثين"])
-        ),
+        "(?:(?:{unit_1_9}\\s+{}\\s*{})|{teen_11_19}|{}|{unit_1_9})",
+        ar_w("و"),
+        ar_alt(&["عشرون", "عشرين", "ثلاثون", "ثلاثين"]),
         ar_alt(&["عشرون", "عشرين", "ثلاثون", "ثلاثين"]),
     );
     let day_part = format!(
@@ -736,13 +729,10 @@ pub fn language() -> Language {
     );
 
     let hour_ord = format!(
-        "(?:{}|{ord_1_10})",
-        format!(
-            "(?:{})?{}\\s+{}",
-            ar_w("ال"),
-            ar_alt(&["حادYH", "حادY", "ثانYH", "ثانY"]),
-            ar_alt(&["عشرH", "عشر"])
-        )
+        "(?:(?:{})?{}\\s+{}|{ord_1_10})",
+        ar_w("ال"),
+        ar_alt(&["حادYH", "حادY", "ثانYH", "ثانY"]),
+        ar_alt(&["عشرH", "عشر"]),
     );
     let hour_any = format!(
         "(?:[0-9]{{1,2}}|{hour_ord}|{}|{})",
@@ -838,39 +828,27 @@ pub fn language() -> Language {
     ]);
     let make_time_mod = |g_add: &str, g_sub: &str| {
         format!(
-            "(?:{}|{}|{})",
+            "(?:{}|{}\\s*(?:{half_mod}|{}|{}|{}|(?:{num_1_59})(?:\\s*{}|(?P<{g_add}>)))|{}\\s+(?:{}|(?:{num_1_59})(?:\\s*{}|(?P<{g_sub}>))))",
             ar_alt(&["تماما", "بالضبط", "ضبطا", "ضبط"]),
-            format!(
-                "{}\\s*(?:{half_mod}|{}|{}|{}|{})",
-                ar_w("و"),
-                ar_alt(&["الربع", "ربعا", "ربع"]),
-                ar_alt(&["الثلث", "ثلثا", "ثلث"]),
-                ar_alt(&["دقيقتين", "دقيقتان", "دقيقH واحدH", "دقيقH"]),
-                format!(
-                    "(?:{num_1_59})(?:\\s*{}|(?P<{g_add}>))",
-                    ar_alt(&["دقائق", "دقيقH"])
-                )
-            ),
-            format!(
-                "{}\\s+(?:{}|{})",
-                ar_w("Aلا"),
-                ar_alt(&[
-                    "الربع",
-                    "ربعا",
-                    "ربع",
-                    "الثلث",
-                    "ثلثا",
-                    "ثلث",
-                    "دقيقتين",
-                    "دقيقتان",
-                    "دقيقH واحدH",
-                    "دقيقH",
-                ]),
-                format!(
-                    "(?:{num_1_59})(?:\\s*{}|(?P<{g_sub}>))",
-                    ar_alt(&["دقائق", "دقيقH"])
-                )
-            )
+            ar_w("و"),
+            ar_alt(&["الربع", "ربعا", "ربع"]),
+            ar_alt(&["الثلث", "ثلثا", "ثلث"]),
+            ar_alt(&["دقيقتين", "دقيقتان", "دقيقH واحدH", "دقيقH"]),
+            ar_alt(&["دقائق", "دقيقH"]),
+            ar_w("Aلا"),
+            ar_alt(&[
+                "الربع",
+                "ربعا",
+                "ربع",
+                "الثلث",
+                "ثلثا",
+                "ثلث",
+                "دقيقتين",
+                "دقيقتان",
+                "دقيقH واحدH",
+                "دقيقH",
+            ]),
+            ar_alt(&["دقائق", "دقيقH"]),
         )
     };
     let time_mod1 = make_time_mod("guard2", "guard3");
@@ -1316,11 +1294,10 @@ pub fn language() -> Language {
             Pattern::with_builder(
                 "ar_anchor",
                 &format!(
-                    "(?P<guard0>)(?:(?P<pre>{})\\s+(?P<u1>{})|(?P<u2>{})\\s+(?P<post>{}))(?P<guard1>)",
+                    "(?P<guard0>)(?:(?P<pre>{})\\s+(?P<u1>{})|(?P<u2>{})\\s+(?P<post>(?:{mod_next}|{mod_last}|{mod_this})))(?P<guard1>)",
                     ar_alt(&["هذا", "هذه"]),
                     ar_alt(&["الAسبوع", "الشهر", "السنH", "العام"]),
                     ar_alt(&["الAسبوع", "الشهر", "السنH", "العام"]),
-                    format!("(?:{mod_next}|{mod_last}|{mod_this})"),
                 ),
                 WF_GUARDS,
                 |c, _| {

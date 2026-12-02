@@ -1,4 +1,5 @@
-use crate::{Capture, Component, Language, Pattern};
+use super::{invalid_date_sentinel, parse_2_or_4_year, parse_ap, valid_h_ap};
+use crate::{Component, Language, Pattern};
 
 macro_rules! fr_chars {
     () => {
@@ -142,16 +143,6 @@ fn parse_fr_day(s: &str) -> Option<i32> {
     (1..=31).contains(&d).then_some(d)
 }
 
-fn invalid_date_sentinel() -> Vec<Component> {
-    // Consumes an out-of-range day+month span so trailing month/year patterns don't match,
-    // while failing calendar resolution in resolve::resolve.
-    vec![
-        Component::Year(2025),
-        Component::Month(2),
-        Component::Day(30),
-    ]
-}
-
 fn parse_fr_ord(s: &str) -> Option<i32> {
     Some(match s.to_lowercase().as_str() {
         "1er" | "1ère" | "1ere" | "1re" | "1e" | "premier" | "première" | "premiere" => 1,
@@ -204,7 +195,7 @@ fn parse_fr_offset(value: i32, unit: &str) -> Option<Component> {
         Some(Component::RelativeDay(value))
     } else if lower.starts_with('s') {
         Some(Component::Week(value, false))
-    } else if lower.starts_with('m') {
+    } else if lower.starts_with("moi") {
         Some(Component::MonthOffset(value))
     } else if lower.starts_with('a') {
         Some(Component::YearOffset(value))
@@ -213,33 +204,9 @@ fn parse_fr_offset(value: i32, unit: &str) -> Option<Component> {
     }
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
-
-fn parse_ap(m: Option<Capture<'_>>) -> Option<bool> {
-    m.map(|v| v.as_str().as_bytes()[0].eq_ignore_ascii_case(&b'p'))
-}
-
 fn parse_fr_meridiem(s: &str) -> bool {
     let lower = s.to_lowercase();
     !(lower.contains("matin") || lower.contains("nuit"))
-}
-
-fn valid_h_ap(h: i32, ap: Option<bool>) -> bool {
-    match ap {
-        Some(true) => (1..=23).contains(&h),
-        Some(false) => (0..=12).contains(&h),
-        None => (0..24).contains(&h),
-    }
 }
 
 fn is_past_modifier(s: &str) -> bool {

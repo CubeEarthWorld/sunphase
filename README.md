@@ -6,7 +6,7 @@ A general-purpose, extensible date/time parser in Rust.
 Calendar calculations use Chrono; pattern matching uses the rust-lang regex crate.
 Cargo manages these dependencies automatically. No separate runtime, timezone
 database, or language-specific installation is required.
-English, Japanese, Chinese, Spanish, Hindi, Korean, Russian, and universal dates.
+English, Chinese, Hindi, Spanish, Modern Standard Arabic, French, Bengali, Portuguese, Indonesian, Urdu, Russian, German, Japanese, Nigerian Pidgin, Egyptian Arabic, Marathi, Vietnamese, Telugu, Swahili, Hausa, Korean, and universal dates.
 
 ## Install once
 
@@ -14,7 +14,7 @@ Requires Rust 1.88 or newer.
 
 ```toml
 [dependencies]
-sunphase = { git = "https://github.com/CubeEarthWorld/sunphase", tag = "v1.0.1" }
+sunphase = { git = "https://github.com/CubeEarthWorld/sunphase", tag = "v2.0" }
 ```
 
 Cargo is Rust's standard build/package tool, normally included with Rust.
@@ -24,7 +24,7 @@ without network access. Applications built with Sunphase require no Rust or Carg
 installation on the end user's machine.
 
 For smaller binaries that need only built-ins and basic custom patterns, set
-`default-features = false`. All seven languages, Unicode case folding and
+`default-features = false`. All 21 languages, Unicode case folding and
 `\d`, `\s`, `\w` remain available; optional Unicode property tables are omitted.
 
 ## Quick start
@@ -60,19 +60,33 @@ values, leap years, fractional seconds, and fixed ISO offsets are supported.
 Dates cover years −262142 through +262142. Precision is one microsecond;
 longer fractional input is truncated to microseconds.
 
-## Seven languages, same API
+## 21 languages, same API
 
 With reference `2025-02-08T11:05:00`, use the corresponding language code:
 
 | Code | Language | Input | Result |
 |---|---|---|---|
 | `en` | English | `tomorrow at 3pm` | 2025-02-09 15:00 |
-| `ja` | 日本語 | `明日12時14分` | 2025-02-09 12:14 |
 | `zh` | 中文 | `三月七号上午九点` | 2025-03-07 09:00 |
-| `es` | Español | `mañana a las 15:00` | 2025-02-09 15:00 |
 | `hi` | हिन्दी | `अगले सोमवार` | 2025-02-10 00:00 |
-| `ko` | 한국어 | `내일 오후 3시` | 2025-02-09 15:00 |
+| `es` | Español | `mañana a las 15:00` | 2025-02-09 15:00 |
+| `ar` | العربية | `غدا الساعة 3 مساء` | 2025-02-09 15:00 |
+| `fr` | Français | `demain à 15h00` | 2025-02-09 15:00 |
+| `bn` | বাংলা | `আগামীকাল বিকাল ৩টা` | 2025-02-09 15:00 |
+| `pt` | Português | `amanhã às 15:00` | 2025-02-09 15:00 |
+| `id` | Bahasa Indonesia | `besok pukul 15:00` | 2025-02-09 15:00 |
+| `ur` | اردو | `کل شام 3 بجے` | 2025-02-09 15:00 |
 | `ru` | Русский | `завтра в 15:00` | 2025-02-09 15:00 |
+| `de` | Deutsch | `morgen um 15:00 Uhr` | 2025-02-09 15:00 |
+| `ja` | 日本語 | `明日12時14分` | 2025-02-09 12:14 |
+| `pcm` | Nigerian Pidgin | `tomorrow for 3pm` | 2025-02-09 15:00 |
+| `arz` | مصري (Egyptian Arabic) | `بكرة الساعة 3 العصر` | 2025-02-09 15:00 |
+| `mr` | मराठी | `उद्या दुपारी 3 वाजता` | 2025-02-09 15:00 |
+| `vi` | Tiếng Việt | `ngày mai lúc 15:00` | 2025-02-09 15:00 |
+| `te` | తెలుగు | `రేపు సాయంత్రం` | 2025-02-09 12:00 |
+| `sw` | Kiswahili | `kesho saa 9 alasiri` | 2025-02-09 15:00 |
+| `ha` | Hausa | `gobe da karfe 3 na yamma` | 2025-02-09 15:00 |
+| `ko` | 한국어 | `내일 오후 3시` | 2025-02-09 15:00 |
 
 ```rust
 use sunphase::{DateTime, Options, Parser};

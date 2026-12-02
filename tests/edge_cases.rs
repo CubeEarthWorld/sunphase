@@ -294,3 +294,106 @@ fn uppercase_trailing_guards_reject_attached_letters() {
     o.languages = &["ru"];
     assert!(p.parse("12 маяА", &o).unwrap().is_empty());
 }
+
+#[test]
+fn remap_span_native_digits_do_not_panic() {
+    let p = Parser::default();
+    let mut o = options();
+    o.languages = &["ja"];
+    for text in ["０１ ２０２４-０１-０１", "２０２５年３月７日"] {
+        let res = p.parse(text, &o).unwrap();
+        assert!(!res.is_empty(), "{text}");
+        for m in res {
+            let _ = &text[m.start..m.end];
+        }
+    }
+    o.languages = &["ar"];
+    let ar_text = "٢٠٢٥-٠٣-٠٧";
+    let res = p.parse(ar_text, &o).unwrap();
+    assert_eq!(res.len(), 1);
+    assert_eq!(&ar_text[res[0].start..res[0].end], ar_text);
+}
+
+#[test]
+fn language_new_rejects_bad_or_empty_glue() {
+    for bad_glue in [")|(?:", "("] {
+        let parser = Parser {
+            languages: vec![Language::new(
+                "bad",
+                bad_glue,
+                vec![
+                    Pattern::custom("tomorrow", |_, _| Some(vec![Component::RelativeDay(1)]))
+                        .unwrap(),
+                    Pattern::custom("3pm", |_, _| {
+                        Some(vec![Component::Time(3, None, Some(true))])
+                    })
+                    .unwrap(),
+                ],
+            )],
+        };
+        let mut o = options();
+        o.languages = &["bad"];
+        o.range = true;
+        let res = parser.parse("tomorrow unrelated 3pm", &o).unwrap();
+        assert_eq!(res.len(), 2, "bad_glue={bad_glue:?}");
+    }
+}
+
+#[test]
+fn vi_rel_period_decomposed_and_stray_kia() {
+    let p = Parser::default();
+    let mut o = options();
+    o.languages = &["vi"];
+    // Decomposed "kìa" in tail -> +3 days (2025-02-08 + 3 = 2025-02-11)
+    let r1 = p.parse("sáng ngày ki\u{0300}a", &o).unwrap();
+    assert_eq!(r1[0].date.to_string(), "2025-02-11 00:00:00");
+    // Stray "kìa" earlier in sentence must not shift "ngày kia" (+2 -> 2025-02-10)
+    let r2 = p.parse("kìa sáng ngày kia", &o).unwrap();
+    assert_eq!(r2.last().unwrap().date.to_string(), "2025-02-10 00:00:00");
+}
+
+#[test]
+fn huge_within_range_rejected() {
+    let p = Parser::default();
+    let mut o = options();
+    o.languages = &["en"];
+    o.range = false;
+    assert_eq!(
+        p.parse("within 2147483646 days", &o),
+        Err(Error::RangeTooLarge)
+    );
+}
+
+#[test]
+fn all_21_builtin_languages_smoke() {
+    let p = Parser::default();
+    for (lang, text, expected) in [
+        ("en", "tomorrow at 3pm", "2025-02-09 15:00:00"),
+        ("zh", "明天下午三点", "2025-02-09 15:00:00"),
+        ("hi", "कल दोपहर 3 बजे", "2025-02-09 15:00:00"),
+        ("es", "mañana a las 15:00", "2025-02-09 15:00:00"),
+        ("ar", "غدا الساعة 3 مساء", "2025-02-09 15:00:00"),
+        ("fr", "demain à 15h00", "2025-02-09 15:00:00"),
+        ("bn", "আগামীকাল বিকাল ৩টা", "2025-02-09 15:00:00"),
+        ("pt", "amanhã às 15:00", "2025-02-09 15:00:00"),
+        ("id", "besok pukul 15:00", "2025-02-09 15:00:00"),
+        ("ur", "کل شام 3 بجے", "2025-02-09 15:00:00"),
+        ("ru", "завтра в 15:00", "2025-02-09 15:00:00"),
+        ("de", "morgen um 15:00 Uhr", "2025-02-09 15:00:00"),
+        ("ja", "明日午後3時", "2025-02-09 15:00:00"),
+        ("pcm", "tomorrow for 3pm", "2025-02-09 15:00:00"),
+        ("arz", "بكرة الساعة 3 العصر", "2025-02-09 15:00:00"),
+        ("mr", "उद्या दुपारी 3 वाजता", "2025-02-09 15:00:00"),
+        ("vi", "ngày mai lúc 15:00", "2025-02-09 15:00:00"),
+        ("te", "రేపు సాయంత్రం", "2025-02-09 12:00:00"),
+        ("sw", "kesho saa 9 alasiri", "2025-02-09 15:00:00"),
+        ("ha", "gobe da karfe 3 na yamma", "2025-02-09 15:00:00"),
+        ("ko", "내일 오후 3시", "2025-02-09 15:00:00"),
+    ] {
+        let codes = [lang];
+        let mut o = options();
+        o.languages = &codes;
+        let res = p.parse(text, &o).unwrap();
+        assert_eq!(res[0].date.to_string(), expected, "{lang}: {text}");
+    }
+}

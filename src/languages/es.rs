@@ -1,4 +1,5 @@
-use crate::{Capture, Component, Language, Pattern};
+use super::{parse_2_or_4_year, parse_ap, valid_h_ap};
+use crate::{Component, Language, Pattern};
 
 const G_ALNUM: &str = "[a-zA-ZáéíóúüñÁÉÍÓÚÜÑ0-9]";
 
@@ -82,7 +83,7 @@ fn parse_es_day(s: &str) -> Option<i32> {
         return Some(1);
     }
     let trimmed = if s.as_bytes().first().is_some_and(|b| b.is_ascii_digit()) {
-        s.trim_end_matches(|c: char| matches!(c, 'º' | '°' | 'e' | 'r' | 'o' | 'E' | 'R' | 'O'))
+        s.trim_end_matches(['º', '°', 'e', 'r', 'o', 'E', 'R', 'O'])
     } else {
         s
     };
@@ -147,30 +148,6 @@ fn parse_es_offset(value: i32, unit: &str) -> Option<Component> {
         Some(Component::YearOffset(value))
     } else {
         None
-    }
-}
-
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
-
-fn parse_ap(m: Option<Capture<'_>>) -> Option<bool> {
-    m.map(|v| v.as_str().as_bytes()[0].eq_ignore_ascii_case(&b'p'))
-}
-
-fn valid_h_ap(h: i32, ap: Option<bool>) -> bool {
-    match ap {
-        Some(true) => (1..=23).contains(&h),
-        Some(false) => (0..=12).contains(&h),
-        None => (0..24).contains(&h),
     }
 }
 

@@ -202,9 +202,13 @@ pub struct Language {
 }
 impl Language {
     pub fn new(code: &'static str, glue: &str, patterns: Vec<Pattern>) -> Self {
+        // Validate `glue` standalone first so unbalanced parens like `)|(?:` cannot escape `\A(?:...)\z`.
+        let glue = compile_checked(glue)
+            .and_then(|_| compile_checked(&format!(r"\A(?:{glue})\z")))
+            .unwrap_or_else(|_| compile(r"\A[^\s\S]\z"));
         Self {
             code,
-            glue: compile(&format!(r"\A(?:{glue})\z")),
+            glue,
             patterns,
         }
     }
@@ -449,6 +453,26 @@ impl Parser {
             options.languages
         };
         let mut candidates = Vec::new();
+        let mut best: Option<(Match, usize, i32)> = None;
+        let mut record = |m: Match, score: i32| {
+            if options.range {
+                candidates.push((m, score));
+                return;
+            }
+            // Proved equivalent to min_by_key + encode_utf16 via Why3 (single_best_equiv, ascii_utf16_len_equiv).
+            let len = utf16_len(&normalized[m.start..m.end]);
+            let better = match &best {
+                None => true,
+                Some((b, b_len, b_score)) => {
+                    len > *b_len
+                        || (len == *b_len
+                            && (score > *b_score || (score == *b_score && m.start < b.start)))
+                }
+            };
+            if better {
+                best = Some((m, len, score));
+            }
+        };
         let mut tokens: Vec<(Option<Expression>, usize)> = Vec::new();
         for (index, code) in codes
             .iter()
@@ -548,23 +572,17 @@ impl Parser {
                 if let Some(e) = current.replace(t)
                     && let Some(m) = resolve::resolve(&e, options)?
                 {
-                    candidates.push((m, e.score));
+                    record(m, e.score);
                 }
             }
             if let Some(e) = current
                 && let Some(m) = resolve::resolve(&e, options)?
             {
-                candidates.push((m, e.score));
+                record(m, e.score);
             }
         }
         if !options.range {
-            if let Some((mut m, _)) = candidates.into_iter().min_by_key(|(m, s)| {
-                (
-                    std::cmp::Reverse(normalized[m.start..m.end].encode_utf16().count()),
-                    std::cmp::Reverse(*s),
-                    m.start,
-                )
-            }) {
+            if let Some((mut m, _, _)) = best {
                 m.start = remap_span(m.start, &digit_deltas);
                 m.end = remap_span(m.end, &digit_deltas);
                 let offset = Duration::minutes(i64::from(options.offset_minutes));
@@ -579,7 +597,7 @@ impl Parser {
         if candidates.len() > 1 {
             candidates.sort_by_cached_key(|(m, s)| {
                 (
-                    std::cmp::Reverse(normalized[m.start..m.end].encode_utf16().count()),
+                    std::cmp::Reverse(utf16_len(&normalized[m.start..m.end])),
                     std::cmp::Reverse(*s),
                     m.start,
                 )
@@ -669,6 +687,14 @@ fn normalize_digit(c: char) -> Option<char> {
         _ => return None,
     };
     char::from_u32('0' as u32 + offset)
+}
+#[inline]
+fn utf16_len(s: &str) -> usize {
+    if s.is_ascii() {
+        s.len()
+    } else {
+        s.encode_utf16().count()
+    }
 }
 fn remap_span(pos: usize, deltas: &[(usize, usize)]) -> usize {
     let i = deltas.partition_point(|&(at, _)| at < pos);

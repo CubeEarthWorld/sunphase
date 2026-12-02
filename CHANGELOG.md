@@ -1,3 +1,11 @@
+# 2.0.0 (2026-12-03)
+- Add 14 built-in languages (`ar`, `fr`, `bn`, `pt`, `id`, `ur`, `de`, `pcm`, `arz`, `mr`, `vi`, `te`, `sw`, `ha`), bringing total built-in coverage to 21 languages plus `universal`.
+- Generalize input digit normalization and `remap_span` for fullwidth, Arabic-Indic, Extended Arabic-Indic, Devanagari, Bengali, and Telugu digits.
+- Audit and expand existing 7 languages (`en`, `ja`, `zh`, `es`, `hi`, `ko`, `ru`) and `universal` boundary guards.
+- Add `Pattern::with_builder` and shared language parsing helpers (`src/languages/mod.rs`).
+- Optimize hot paths with Why3-verified streaming best-candidate tracking, ASCII `utf16_len` fast path, allocation-free day search, and single-format `NaiveDateTime::parse` dispatch.
+- Harden `Language::new` against invalid or empty-matching glue regexes, reject out-of-range `within` spans early, guard German `ap_m` byte indexing, handle decomposed Vietnamese `kìa` only in the tail, and prevent overflow in `pcm` minute shifts.
+
 # 1.2.0 (2026-11-26)
 - Harden `Pattern::accepts` against non-participating optional guard groups.
 - Use `checked_neg` for negated numeric offsets in `build()`.

@@ -106,22 +106,33 @@ impl NaiveDateTime {
         if !ISO.is_match(s) {
             return Err(DateError);
         }
-        for (format, zoned) in [
-            ("%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S%.f%#z"),
-            ("%Y-%m-%d %H:%M:%S%.f", "%Y-%m-%d %H:%M:%S%.f%#z"),
-        ] {
-            if let Ok(value) = chrono::NaiveDateTime::parse_from_str(s, format) {
-                return Self::checked(value).ok_or(DateError);
+        let (sep_idx, sep) = if let Some(i) = s.find('T') {
+            (i, 'T')
+        } else {
+            (s.find(' ').ok_or(DateError)?, ' ')
+        };
+        let has_zone = s.ends_with('Z') || s[sep_idx + 1..].contains(['+', '-']);
+        if has_zone {
+            let fmt = if sep == 'T' {
+                "%Y-%m-%dT%H:%M:%S%.f%#z"
+            } else {
+                "%Y-%m-%d %H:%M:%S%.f%#z"
+            };
+            let value = chrono::DateTime::parse_from_str(s, fmt).map_err(|_| DateError)?;
+            // Reject leap seconds before an offset could normalize them away.
+            if value.nanosecond() >= 1_000_000_000 {
+                return Err(DateError);
             }
-            if let Ok(value) = chrono::DateTime::parse_from_str(s, zoned) {
-                // Reject leap seconds before an offset could normalize them away.
-                if value.nanosecond() >= 1_000_000_000 {
-                    return Err(DateError);
-                }
-                return Self::checked(value.naive_utc()).ok_or(DateError);
-            }
+            Self::checked(value.naive_utc()).ok_or(DateError)
+        } else {
+            let fmt = if sep == 'T' {
+                "%Y-%m-%dT%H:%M:%S%.f"
+            } else {
+                "%Y-%m-%d %H:%M:%S%.f"
+            };
+            let value = chrono::NaiveDateTime::parse_from_str(s, fmt).map_err(|_| DateError)?;
+            Self::checked(value).ok_or(DateError)
         }
-        Err(DateError)
     }
     pub fn to_iso8601(self) -> String {
         self.to_string().replacen(' ', "T", 1)

@@ -84,7 +84,10 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
     let result = if let Some(d) = instant {
         Some(d)
     } else if let Some(n) = within {
-        range_days = Some(n.checked_add(1).ok_or(Error::RangeTooLarge)?);
+        if !(0..=36599).contains(&n) {
+            return Err(Error::RangeTooLarge);
+        }
+        range_days = Some(n + 1);
         Some(midnight)
     } else if let Some((ord, target, m)) = nth {
         let compute = |y| -> Option<NaiveDateTime> {
@@ -124,9 +127,12 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
     } else if let Some((offset, calendar)) = week {
         if let Some(target) = weekday {
             let base = if calendar {
+                // Proved equivalent to two-step shift via Why3 (calendar_week_shift_equiv).
+                let ws = i32::from(o.week_start);
                 shift(
-                    week_start(offset)?,
-                    i64::from((target - i32::from(o.week_start)).rem_euclid(7)),
+                    midnight,
+                    i64::from(offset) * 7 + i64::from((target - ws).rem_euclid(7))
+                        - i64::from((wd - ws).rem_euclid(7)),
                 )?
             } else if offset < 0 {
                 // Proved equivalent via Why3 (neg_week_weekday_branchless).
@@ -190,7 +196,12 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
             }
         } else if day.is_some() && month.is_none() && ma.is_none() && ya.is_none() {
             // Keep advancing until the requested day exists (31st after Feb).
-            while date(y, m, d, h, min).is_none_or(|v| v.date() <= reference.date()) {
+            // Proved equivalent to NaiveDateTime construction per iteration via Why3 (date_lex_order_equiv).
+            let ref_m = reference.month() as i32;
+            let ref_d = reference.day() as i32;
+            while (y, m, d) <= (reference.year(), ref_m, ref_d)
+                || d > month_days(y, m as u32) as i32
+            {
                 m += 1;
                 if m > 12 {
                     m = 1;

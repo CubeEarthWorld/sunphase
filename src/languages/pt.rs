@@ -1,4 +1,5 @@
-use crate::{Capture, Component, Language, Pattern};
+use super::{invalid_date_sentinel, parse_2_or_4_year, parse_ap};
+use crate::{Component, Language, Pattern};
 
 macro_rules! pt_chars {
     () => {
@@ -114,21 +115,11 @@ fn parse_pt_num(s: &str) -> Option<i32> {
 
 fn parse_pt_day_unbounded(s: &str) -> Option<i32> {
     if s.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-        let trimmed = s.trim_end_matches(|c: char| matches!(c, 'º' | 'ª' | '°'));
+        let trimmed = s.trim_end_matches(['º', 'ª', '°']);
         crate::number(trimmed)
     } else {
         parse_pt_num(s)
     }
-}
-
-fn invalid_date_sentinel() -> Vec<Component> {
-    // Consumes an out-of-range day+month span so trailing month/year patterns don't match,
-    // while failing calendar resolution in resolve::resolve.
-    vec![
-        Component::Year(2025),
-        Component::Month(2),
-        Component::Day(30),
-    ]
 }
 
 fn parse_pt_month(s: &str) -> Option<i32> {
@@ -192,22 +183,6 @@ fn parse_pt_offset(value: i32, unit: &str) -> Option<Component> {
     } else {
         None
     }
-}
-
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
-
-fn parse_ap(m: Option<Capture<'_>>) -> Option<bool> {
-    m.map(|v| v.as_str().as_bytes()[0].eq_ignore_ascii_case(&b'p'))
 }
 
 fn parse_pt_meridiem(s: &str) -> bool {
@@ -665,9 +640,7 @@ pub fn language() -> Language {
             ),
             Pattern::with_builder(
                 "pt_namedYear",
-                concat!(
-                    "(?i)(?P<guard0>)(?:em|n?o\\s+ano(?:\\s+de)?|ano(?:\\s+de)?)\\s+(?P<y>(?:1[0-9]|2[0-9])[0-9]{2})(?P<guard1>)"
-                ),
+                "(?i)(?P<guard0>)(?:em|n?o\\s+ano(?:\\s+de)?|ano(?:\\s+de)?)\\s+(?P<y>(?:1[0-9]|2[0-9])[0-9]{2})(?P<guard1>)",
                 &[
                     ("guard0", true, PT_ALNUM),
                     (
@@ -989,9 +962,7 @@ pub fn language() -> Language {
             ),
             Pattern::with_builder(
                 "pt_timeHFormat",
-                concat!(
-                    "(?i)(?P<guard0>)(?:(?P<h1>[0-9]{1,2})h(?P<m1>[0-9]{2})(?:min(?:ut[oa]s?)?|m)?(?P<g1>)|(?P<h2>[0-9]{1,2})\\s*h\\s+(?P<m2>[0-9]{2})(?P<g2>)|(?P<h3>[0-9]{1,2}):(?P<m3>[0-9]{2})(?::(?P<s3>[0-9]{2}))?\\s*(?:horas?|hrs?\\.?|hs\\.?|h)(?P<g3>)|(?P<h4>[0-9]{1,2})\\s*(?:hrs\\.?|hs\\.?|h)(?P<g4>))"
-                ),
+                "(?i)(?P<guard0>)(?:(?P<h1>[0-9]{1,2})h(?P<m1>[0-9]{2})(?:min(?:ut[oa]s?)?|m)?(?P<g1>)|(?P<h2>[0-9]{1,2})\\s*h\\s+(?P<m2>[0-9]{2})(?P<g2>)|(?P<h3>[0-9]{1,2}):(?P<m3>[0-9]{2})(?::(?P<s3>[0-9]{2}))?\\s*(?:horas?|hrs?\\.?|hs\\.?|h)(?P<g3>)|(?P<h4>[0-9]{1,2})\\s*(?:hrs\\.?|hs\\.?|h)(?P<g4>))",
                 &[
                     ("guard0", true, TIME_GUARD0),
                     ("g1", false, concat!("(?:[", pt_chars!(), "]|:[0-9])")),

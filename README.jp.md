@@ -4,7 +4,7 @@ Rust 1.88以上が必要です。
 
 汎用的なRustの自然言語日時解析パッケージです。暦計算にはChrono、正規表現にはrust-lang管理のregexを使用します。Cargoが依存関係を自動管理するため、利用者が個別に追加する必要はありません。追加の実行環境やタイムゾーンデータベースは不要です。
 
-`parse("tomorrow")` で現在のUTC日時を基準に解析できます。端末の現地日時・任意の過去や未来・指定時刻を使う場合は `Options::new(DateTime::parse(...))` と `parse_with` を使います。基準日時、使用言語、週の開始日、時差、範囲モード、独自言語やパターンを指定できます。以下に全機能と7言語の実行例を掲載しています。
+`parse("tomorrow")` で現在のUTC日時を基準に解析できます。端末の現地日時・任意の過去や未来・指定時刻を使う場合は `Options::new(DateTime::parse(...))` と `parse_with` を使います。基準日時、使用言語、週の開始日、時差、範囲モード、独自言語やパターンを指定できます。以下に全機能と21言語の実行例を掲載しています。
 
 ## 任意の基準日時
 
@@ -26,19 +26,33 @@ values, leap years, fractional seconds, and fixed ISO offsets are supported.
 Dates cover years −262142 through +262142. Precision is one microsecond;
 longer fractional input is truncated to microseconds.
 
-## 7言語の使用例
+## 21言語の使用例
 
 With reference `2025-02-08T11:05:00`, use the corresponding language code:
 
 | Code | Language | Input | Result |
 |---|---|---|---|
 | `en` | English | `tomorrow at 3pm` | 2025-02-09 15:00 |
-| `ja` | 日本語 | `明日12時14分` | 2025-02-09 12:14 |
 | `zh` | 中文 | `三月七号上午九点` | 2025-03-07 09:00 |
-| `es` | Español | `mañana a las 15:00` | 2025-02-09 15:00 |
 | `hi` | हिन्दी | `अगले सोमवार` | 2025-02-10 00:00 |
-| `ko` | 한국어 | `내일 오후 3시` | 2025-02-09 15:00 |
+| `es` | Español | `mañana a las 15:00` | 2025-02-09 15:00 |
+| `ar` | العربية | `غدا الساعة 3 مساء` | 2025-02-09 15:00 |
+| `fr` | Français | `demain à 15h00` | 2025-02-09 15:00 |
+| `bn` | বাংলা | `আগামীকাল বিকাল ৩টা` | 2025-02-09 15:00 |
+| `pt` | Português | `amanhã às 15:00` | 2025-02-09 15:00 |
+| `id` | Bahasa Indonesia | `besok pukul 15:00` | 2025-02-09 15:00 |
+| `ur` | اردو | `کل شام 3 بجے` | 2025-02-09 15:00 |
 | `ru` | Русский | `завтра в 15:00` | 2025-02-09 15:00 |
+| `de` | Deutsch | `morgen um 15:00 Uhr` | 2025-02-09 15:00 |
+| `ja` | 日本語 | `明日12時14分` | 2025-02-09 12:14 |
+| `pcm` | Nigerian Pidgin | `tomorrow for 3pm` | 2025-02-09 15:00 |
+| `arz` | مصري (Egyptian Arabic) | `بكرة الساعة 3 العصر` | 2025-02-09 15:00 |
+| `mr` | मराठी | `उद्या दुपारी 3 वाजता` | 2025-02-09 15:00 |
+| `vi` | Tiếng Việt | `ngày mai lúc 15:00` | 2025-02-09 15:00 |
+| `te` | తెలుగు | `రేపు సాయంత్రం` | 2025-02-09 12:00 |
+| `sw` | Kiswahili | `kesho saa 9 alasiri` | 2025-02-09 15:00 |
+| `ha` | Hausa | `gobe da karfe 3 na yamma` | 2025-02-09 15:00 |
+| `ko` | 한국어 | `내일 오후 3시` | 2025-02-09 15:00 |
 
 ```rust
 use sunphase::{DateTime, Options, Parser};
