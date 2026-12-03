@@ -215,4 +215,43 @@ fn long_accepted_matches_and_many_disjoint_matches() {
             .unwrap()
             .is_empty()
     );
+    let cjk_text = format!("{}月", "九".repeat(20_000));
+    assert!(
+        Parser::default()
+            .parse_ranges(&cjk_text, &o)
+            .unwrap()
+            .is_empty()
+    );
+    for invalid_kanji in ["九九月", "百五日", "五十時"] {
+        assert!(
+            Parser::default().parse(invalid_kanji, &o).unwrap().is_empty(),
+            "{invalid_kanji}"
+        );
+    }
+}
+
+#[test]
+fn universal_rfc_non_greedy_and_unsigned_5digit_iso_year() {
+    assert_eq!(
+        DateTime::parse("10000-01-01T00:00:00").unwrap().year(),
+        10000
+    );
+    let mut o = Options::new(DateTime::parse("2025-02-08T11:05:00").unwrap());
+    o.languages = &["en"];
+    o.range = true;
+    let text = "Fri Mar 07 2025 10:10:00 GMT+0900 (JST) meeting tomorrow (room 2)";
+    let results = Parser::default().parse_ranges(text, &o).unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(
+        &text[results[0].start..results[0].end],
+        "Fri Mar 07 2025 10:10:00 GMT+0900 (JST)"
+    );
+    assert_eq!(&text[results[1].start..results[1].end], "tomorrow");
+
+    o.languages = &["universal"];
+    let bad_rfc = "999 Mar 07 2025 10:10:00 GMT+0900";
+    let res = Parser::default().parse(bad_rfc, &o).unwrap();
+    // Should not match as an RFC timestamp (only `10:10` colonTime remains).
+    assert_eq!(res.len(), 1);
+    assert_eq!(&bad_rfc[res[0].start..res[0].end], "10:10");
 }

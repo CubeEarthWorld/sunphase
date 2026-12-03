@@ -206,17 +206,7 @@ fn parse_pcm_offset(value: i32, unit: &str) -> Option<Component> {
     }
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
+use super::{parse_2_or_4_year, parse_ap};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum MerKind {
@@ -260,15 +250,6 @@ fn mer_pm_for_hour(h: i32, kind: MerKind) -> Option<bool> {
             }
         }
     }
-}
-
-fn parse_ap(m: Option<Capture<'_>>) -> Option<bool> {
-    m.map(|v| {
-        v.as_str()
-            .as_bytes()
-            .first()
-            .is_some_and(|b| b.eq_ignore_ascii_case(&b'p'))
-    })
 }
 
 fn shift_clock(h: i32, delta_min: i32, ap: Option<bool>) -> Option<Component> {

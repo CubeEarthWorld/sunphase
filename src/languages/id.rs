@@ -189,15 +189,7 @@ fn lookup_month(s: &str) -> Option<i32> {
 }
 
 fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    if s.len() == 2 {
-        Some(if y >= 70 { 1900 + y } else { 2000 + y })
-    } else {
-        (y >= 1).then_some(y)
-    }
+    super::parse_2_or_4_year(s).filter(|&y| y >= 1)
 }
 
 fn parse_ord(s: &str) -> Option<i32> {

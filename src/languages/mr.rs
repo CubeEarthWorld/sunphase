@@ -409,15 +409,7 @@ fn parse_mr_ord(s: &str) -> Option<i32> {
     }
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    let mut y = crate::number(s)?;
-    if s.len() == 2 {
-        y += if y >= 70 { 1900 } else { 2000 };
-    } else if s.len() != 4 {
-        return None;
-    }
-    Some(y)
-}
+use super::parse_2_or_4_year;
 
 fn is_pm_meridiem(m: &str) -> bool {
     !matches!(

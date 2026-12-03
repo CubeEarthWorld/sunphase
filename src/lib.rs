@@ -9,7 +9,7 @@ pub use regex::{Captures, Error as PatternError, Match as Capture};
 use regex::{Regex, RegexBuilder};
 use std::{
     borrow::Cow,
-    collections::HashMap,
+    collections::{BTreeMap, HashMap},
     sync::{LazyLock, Mutex},
 };
 pub mod languages;
@@ -80,13 +80,17 @@ static GUARD_CACHE: LazyLock<Mutex<HashMap<&'static str, Regex>>> =
 static COLON_TIME_RE: LazyLock<Regex> = LazyLock::new(|| compile("([0-9]{1,2}):([0-9]{2})"));
 
 fn compile_guard(s: &'static str) -> Regex {
-    let mut cache = GUARD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(re) = cache.get(s) {
-        return re.clone();
+    if let Some(re) = GUARD_CACHE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(s)
+        .cloned()
+    {
+        return re;
     }
     let re = compile(&format!("^(?:{s})"));
-    cache.insert(s, re.clone());
-    re
+    let mut cache = GUARD_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.entry(s).or_insert(re).clone()
 }
 
 pub struct Pattern {
@@ -109,12 +113,17 @@ impl Pattern {
         } else {
             compile(source)
         };
-        let mut captures = Vec::new();
-        for (idx, cname) in regex.capture_names().enumerate() {
-            if cname.is_none_or(|n| !n.starts_with("guard")) {
-                captures.push(idx);
-            }
-        }
+        let captures = if words.is_empty() {
+            regex
+                .capture_names()
+                .enumerate()
+                .filter_map(|(idx, cname)| {
+                    cname.is_none_or(|n| !n.starts_with("guard")).then_some(idx)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         let guards = compile_guards(&regex, guards);
         Self {
             name,
@@ -177,9 +186,12 @@ fn compile_guards(
 ) -> Vec<(usize, bool, Regex)> {
     guards
         .iter()
-        .filter_map(|&(gname, behind, s)| {
-            let idx = regex.capture_names().position(|n| n == Some(gname))?;
-            Some((idx, behind, compile_guard(s)))
+        .map(|&(gname, behind, s)| {
+            let idx = regex
+                .capture_names()
+                .position(|n| n == Some(gname))
+                .expect("guard capture exists in pattern");
+            (idx, behind, compile_guard(s))
         })
         .collect()
 }
@@ -395,6 +407,26 @@ struct Expression {
     score: i32,
     components: CompVec,
 }
+// Proved equivalent to slot-compatibility rules via Why3 (lib_opt.mlw).
+const VALID_SLOTS: [u64; 4] = {
+    let mut lut = [0u64; 4];
+    let mut s = 0usize;
+    while s < 256 {
+        let ok = (s & 207) == 207
+            || if s & 64 != 0 {
+                s & !(64 | 16 | 32) == 0
+            } else if s & 128 != 0 {
+                s & !(128 | 8 | 16 | 32) == 0
+            } else {
+                true
+            };
+        if ok {
+            lut[s >> 6] |= 1u64 << (s & 63);
+        }
+        s += 1;
+    }
+    lut
+};
 impl Expression {
     fn new(start: usize, end: usize, components: CompVec) -> Self {
         Self {
@@ -409,18 +441,8 @@ impl Expression {
         if self.slots & other.slots != 0 {
             return false;
         }
-        let s = self.slots | other.slots;
-        // Proved equivalent to scanning for Component::Nth via Why3 (accepts_bitmask_equiv).
-        if (s & 207) == 207 {
-            return true;
-        }
-        if s & 64 != 0 {
-            s & !(64 | 16 | 32) == 0
-        } else if s & 128 != 0 {
-            s & !(128 | 8 | 16 | 32) == 0
-        } else {
-            true
-        }
+        let s = (self.slots | other.slots) as usize;
+        (VALID_SLOTS[s >> 6] >> (s & 63)) & 1 != 0
     }
 }
 impl Parser {
@@ -505,11 +527,11 @@ impl Parser {
                     *token = None;
                     *at = (*at).max(last_end);
                     while *at < normalized.len() {
-                        let Some(c) = p.regex.captures_at(&normalized, *at) else {
+                        // Use find_at first to avoid allocating CaptureLocations on non-matches.
+                        let Some(m) = p.regex.find_at(&normalized, *at) else {
                             *at = normalized.len();
                             break;
                         };
-                        let m = c.get(0).unwrap();
                         let Some(ch) = normalized[m.start()..].chars().next() else {
                             *at = normalized.len();
                             break;
@@ -520,6 +542,12 @@ impl Parser {
                                     .bytes()
                                     .take_while(|b| b.is_ascii_digit())
                                     .count()
+                            } else if is_cjk_numeral(ch) {
+                                normalized[m.start()..]
+                                    .chars()
+                                    .take_while(|&c| is_cjk_numeral(c))
+                                    .map(char::len_utf8)
+                                    .sum()
                             } else {
                                 ch.len_utf8()
                             };
@@ -532,13 +560,27 @@ impl Parser {
                         {
                             continue;
                         }
-                        if !p.accepts(&c, &normalized) {
-                            continue;
-                        }
-                        let cs = if let Some(b) = p.builder {
-                            b(&c, options.reference).map(CompVec::from_vec)
+                        let cs = if !p.words.is_empty()
+                            && p.guards.is_empty()
+                            && p.builder.is_none()
+                        {
+                            let raw0 = m.as_str();
+                            p.words
+                                .iter()
+                                .find(|(w, _)| eq_word(raw0, w))
+                                .map(|(_, cs)| CompVec::from_slice(cs))
                         } else {
-                            build(lang, p, &c, options.reference)
+                            let Some(c) = p.regex.captures_at(&normalized, m.start()) else {
+                                continue;
+                            };
+                            if !p.accepts(&c, &normalized) {
+                                continue;
+                            }
+                            if let Some(b) = p.builder {
+                                b(&c, options.reference).map(CompVec::from_vec)
+                            } else {
+                                build(lang, p, &c, options.reference)
+                            }
                         };
                         if let Some(cs) =
                             cs.filter(|cs| !cs.is_empty() && cs.iter().all(|c| c.valid()))
@@ -606,39 +648,46 @@ impl Parser {
         let mut results = Vec::new();
         let mut accepted = [(0usize, 0usize); 8];
         let mut accepted_len = 0usize;
-        let mut accepted_extra = Vec::new();
+        let mut accepted_map: Option<BTreeMap<usize, usize>> = None;
         let check_overlap = candidates.len() > 1;
+        let offset = Duration::minutes(i64::from(options.offset_minutes));
         for (mut m, _) in candidates {
             if check_overlap {
-                if accepted[..accepted_len]
-                    .iter()
-                    .chain(&accepted_extra)
-                    .any(|&(s, e)| m.start < e && s < m.end)
-                {
-                    continue;
-                }
-                if accepted_len < accepted.len() {
-                    accepted[accepted_len] = (m.start, m.end);
-                    accepted_len += 1;
+                if let Some(map) = accepted_map.as_mut() {
+                    if map
+                        .range(..=m.start)
+                        .next_back()
+                        .is_some_and(|(_, &e)| e > m.start)
+                        || map.range(m.start..).next().is_some_and(|(&s, _)| s < m.end)
+                    {
+                        continue;
+                    }
+                    map.insert(m.start, m.end);
                 } else {
-                    accepted_extra.push((m.start, m.end));
+                    if accepted[..accepted_len]
+                        .iter()
+                        .any(|&(s, e)| m.start < e && s < m.end)
+                    {
+                        continue;
+                    }
+                    if accepted_len < accepted.len() {
+                        accepted[accepted_len] = (m.start, m.end);
+                        accepted_len += 1;
+                    } else {
+                        let mut map: BTreeMap<usize, usize> = accepted.into_iter().collect();
+                        map.insert(m.start, m.end);
+                        accepted_map = Some(map);
+                    }
                 }
             }
             // Normalization changes UTF-8 widths. Return spans into the original.
             m.start = remap_span(m.start, &digit_deltas);
             m.end = remap_span(m.end, &digit_deltas);
-            let days = if options.range {
-                m.range_days.or(match m.range_type {
-                    Some("week") => Some(7),
-                    Some("month") => {
-                        Some(calendar::month_days(m.date.year(), m.date.month()) as i32)
-                    }
-                    _ => None,
-                })
-            } else {
-                None
-            };
-            let offset = Duration::minutes(i64::from(options.offset_minutes));
+            let days = m.range_days.or(match m.range_type {
+                Some("week") => Some(7),
+                Some("month") => Some(calendar::month_days(m.date.year(), m.date.month()) as i32),
+                _ => None,
+            });
             m.date = m
                 .date
                 .checked_add_signed(offset)
@@ -669,12 +718,16 @@ impl Parser {
             } else {
                 results.push(m);
             }
-            if !options.range {
-                break;
-            }
         }
         Ok(results)
     }
+}
+#[inline]
+fn is_cjk_numeral(c: char) -> bool {
+    matches!(
+        c,
+        '〇' | '零' | '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十' | '百' | '千'
+    )
 }
 fn normalize_digit(c: char) -> Option<char> {
     let offset = match c {
@@ -688,12 +741,15 @@ fn normalize_digit(c: char) -> Option<char> {
     };
     char::from_u32('0' as u32 + offset)
 }
+// Proved equivalent to encode_utf16().count() via Why3 (lib_opt.mlw).
 #[inline]
 fn utf16_len(s: &str) -> usize {
     if s.is_ascii() {
         s.len()
     } else {
-        s.encode_utf16().count()
+        s.bytes()
+            .map(|b| usize::from((b & 0xC0) != 0x80) + usize::from(b >= 0xF0))
+            .sum()
     }
 }
 fn remap_span(pos: usize, deltas: &[(usize, usize)]) -> usize {
@@ -701,6 +757,10 @@ fn remap_span(pos: usize, deltas: &[(usize, usize)]) -> usize {
     if i == 0 { pos } else { pos + deltas[i - 1].1 }
 }
 fn normalize(text: &str) -> (Cow<'_, str>, Vec<(usize, usize)>) {
+    // Proved equivalent to full char scan via Why3 (lib_opt.mlw): ASCII has no non-ASCII digits.
+    if text.is_ascii() {
+        return (Cow::Borrowed(text), Vec::new());
+    }
     let Some(first) = text.find(|c| normalize_digit(c).is_some()) else {
         return (Cow::Borrowed(text), Vec::new());
     };
@@ -755,10 +815,12 @@ pub(crate) fn number(s: &str) -> Option<i32> {
     total.checked_add(current)
 }
 pub(crate) fn eq_word(raw: &str, target: &str) -> bool {
-    if raw.is_ascii() {
+    if raw == target {
+        true
+    } else if raw.is_ascii() {
         raw.eq_ignore_ascii_case(target)
     } else if raw.chars().all(|c| !c.is_uppercase()) {
-        raw == target
+        false
     } else {
         raw.to_lowercase() == target
     }
@@ -770,40 +832,35 @@ fn build(
     reference: NaiveDateTime,
 ) -> Option<CompVec> {
     use Component::*;
+    if !p.words.is_empty() {
+        let raw0 = c.get(0).map_or("", |m| m.as_str());
+        if let Some((_, cs)) = p.words.iter().find(|(w, _)| eq_word(raw0, w)) {
+            return Some(CompVec::from_slice(cs));
+        }
+    }
     let get = |i| {
         let actual = *p.captures.get(i)?;
         c.get(actual).map(|m| m.as_str())
     };
     let n = |i| number(get(i)?);
     let word = |i| get(i).unwrap_or("").to_lowercase();
-    if !p.words.is_empty() {
-        let raw0 = get(0).unwrap_or("");
-        if let Some((_, cs)) = p.words.iter().find(|(w, _)| eq_word(raw0, w)) {
-            return Some(CompVec::from_slice(cs));
-        }
-    }
     let kind = p.name.split_once('_')?.1;
     let minute = || match get(2) {
         Some(value) => number(value).map(Some),
         None => Some(None),
     };
     let offset = |value: i32, unit: &str| match unit {
-        "day" | "days" | "日" | "天" | "दिन" | "일" => RelativeDay(value),
-        "year" | "years" | "年" | "साल" | "년" => YearOffset(value),
-        "month" | "months" | "ヶ月" | "ケ月" | "か月" | "个月" | "महीने" | "개월" | "달" => {
-            MonthOffset(value)
-        }
-        _ if unit.starts_with("d") || unit.starts_with('д') => RelativeDay(value),
-        _ if unit.starts_with("mes") || unit.starts_with("месяц") => MonthOffset(value),
-        _ if unit.starts_with("año") || unit.starts_with("год") || unit == "лет" => {
-            YearOffset(value)
-        }
+        "दिन" => RelativeDay(value),
+        "साल" => YearOffset(value),
+        "महीने" => MonthOffset(value),
+        _ if unit.starts_with('д') => RelativeDay(value),
+        _ if unit.starts_with("месяц") => MonthOffset(value),
+        _ if unit.starts_with("год") || unit == "лет" => YearOffset(value),
         _ => Week(value, false),
     };
     let anchor = |w: &str| match w {
-        "下下" | "다다음" => 2,
-        "下" | "अगले" | "다음" | "следующей" | "следующем" => 1,
-        "上" | "पिछले" | "지난" | "저번" | "прошлой" | "прошлом" => -1,
+        "अगले" | "следующей" | "следующем" => 1,
+        "पिछले" | "прошлой" | "прошлом" => -1,
         _ => 0,
     };
     let one = |c| CompVec::from_slice(&[c]);
@@ -811,19 +868,12 @@ fn build(
         "colonTime" => one(Time(n(1)?, Some(n(2)?), None)),
         "year" => one(Year(n(1)?)),
         "month" => one(Month(n(1)?)),
-        "day" | "ordinalDay" | "elDia" | "dayOnly" => one(Day(n(1)?)),
-        "time" | "baje" => one(Time(n(1)?, minute()?, None)),
-        "timeAmPm" => one(Time(
-            n(1)?,
-            minute()?,
-            Some(eq_word(get(3).unwrap_or(""), "pm")),
-        )),
-        "withinDays" => one(Within(n(1)?)),
-        "in" | "en" | "desdeAhora" | "offsetAhead" => one(offset(n(1)?, &word(2))),
-        "ago" | "atras" | "offsetAgo" => one(offset(n(1)?.checked_neg()?, &word(2))),
+        "day" | "ordinalDay" | "dayOnly" => one(Day(n(1)?)),
+        "baje" => one(Time(n(1)?, minute()?, None)),
+        "offsetAhead" => one(offset(n(1)?, &word(2))),
+        "offsetAgo" => one(offset(n(1)?.checked_neg()?, &word(2))),
         "offset" => {
-            let negative = matches!(word(3).as_str(), "ago" | "前" | "पहले" | "전");
-            let v = if negative {
+            let v = if word(3) == "पहले" {
                 n(1)?.checked_neg()?
             } else {
                 n(1)?
@@ -832,39 +882,11 @@ fn build(
         }
         "nextLastWeekday" => {
             let a = word(1);
-            let next = a == "next"
-                || a.starts_with("pr")
-                || a == "अगले"
-                || a == "다음"
-                || a.starts_with("следующ");
-            let weekday = if lang.code == "ko" {
-                let first = get(2)?.chars().next()?;
-                "월화수목금토일"
-                    .chars()
-                    .position(|ch| ch == first)
-                    .map(|i| i as i32 + 1)
-            } else {
-                lang.word("_weekday", get(2)?)
-            };
-            CompVec::from_slice(&[Week(if next { 1 } else { -1 }, false), Weekday(weekday?)])
-        }
-        "weekday" => {
-            let (chars, i) = if lang.code == "ja" {
-                ("月火水木金土日", 1)
-            } else if lang.code == "ko" {
-                ("월화수목금토일", 1)
-            } else {
-                ("一二三四五六日天", 2)
-            };
-            let first = get(i)?.chars().next()?;
-            let day = chars.chars().position(|ch| ch == first)? as i32 + 1;
-            if lang.code == "zh"
-                && let Some(a) = get(1)
-            {
-                CompVec::from_slice(&[Week(anchor(a), true), Weekday(day.min(7))])
-            } else {
-                one(Weekday(day.min(7)))
-            }
+            let next = a == "अगले" || a.starts_with("следующ");
+            CompVec::from_slice(&[
+                Week(if next { 1 } else { -1 }, false),
+                Weekday(lang.word("_weekday", get(2)?)?),
+            ])
         }
         "weekAnchor" | "monthAnchor" | "yearAnchor" => {
             let value = if lang.code == "es" {
@@ -885,58 +907,16 @@ fn build(
                 _ => YearOffset(value),
             })
         }
-        "monthDay" | "dayMonth" => {
-            let (month, day) = if kind == "monthDay" {
-                (lang.word("_month", get(1)?)?, n(2)?)
-            } else {
-                (lang.word("_month", get(2)?)?, n(1)?)
-            };
+        "dayMonth" => {
+            let (month, day) = (lang.word("_month", get(2)?)?, n(1)?);
             if let Some(y) = n(3) {
                 CompVec::from_slice(&[Month(month), Day(day), Year(y)])
             } else {
                 CompVec::from_slice(&[Month(month), Day(day)])
             }
         }
-        "slashDate" | "dotDate" | "date" => {
-            let (y, m, d) = if kind == "dotDate" {
-                (n(3)?, n(2)?, n(1)?)
-            } else if get(1)?.len() == 4 {
-                (n(1)?, n(2)?, n(3)?)
-            } else {
-                (
-                    if get(3)?.len() == 4 {
-                        n(3)?
-                    } else {
-                        reference.year()
-                    },
-                    n(1)?,
-                    n(2)?,
-                )
-            };
-            CompVec::from_slice(&[Year(y), Month(m), Day(d)])
-        }
-        "estaNoche" => CompVec::from_slice(&[RelativeDay(0), Meridiem(true)]),
-        "meridiem" if lang.code == "es" => {
-            let w1 = get(1).unwrap_or("");
-            one(Meridiem(
-                !w1.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("ma")),
-            ))
-        }
-        "nthWeekday" => {
-            let ord = match word(1).as_str() {
-                "first" | "primer" | "primero" => 1,
-                "second" | "segundo" => 2,
-                "third" | "tercer" | "tercero" => 3,
-                "fourth" | "cuarto" => 4,
-                "fifth" | "quinto" => 5,
-                _ => -1,
-            };
-            one(Nth(
-                ord,
-                lang.word("_weekday", get(2)?)?,
-                lang.word("_month", get(3)?)?,
-            ))
-        }
+        "dotDate" => CompVec::from_slice(&[Year(n(3)?), Month(n(2)?), Day(n(1)?)]),
+        "date" => CompVec::from_slice(&[Year(n(1)?), Month(n(2)?), Day(n(3)?)]),
         "special" => {
             let mut d =
                 NaiveDate::from_ymd_opt(reference.year(), 8, 10)?.and_hms_opt(11, 45, 14)?;

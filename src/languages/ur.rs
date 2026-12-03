@@ -337,30 +337,7 @@ fn lookup_weekday(s: &str) -> Option<i32> {
     })
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
-
-fn cap_triple<'t>(
-    c: &crate::Captures<'t>,
-    a: &str,
-    b: &str,
-    d: &str,
-) -> Option<(&'t str, &'t str, &'t str)> {
-    Some((
-        c.name(a)?.as_str(),
-        c.name(b)?.as_str(),
-        c.name(d)?.as_str(),
-    ))
-}
+use super::{cap_triple, parse_2_or_4_year};
 
 #[derive(Clone, Copy)]
 enum UrMeridiem {

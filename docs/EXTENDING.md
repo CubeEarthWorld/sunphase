@@ -21,8 +21,8 @@ assert_eq!(parser.parse("morrow", &options).unwrap()[0].date.to_string(),
 Each builder emits one or more `Component`s. Glue must match the entire gap.
 Duplicate slots stop composition. Components validate calendar fields; the
 shared resolver handles relative dates, month-end searches, weeks and AM/PM.
-Zero-width tokens are ignored. Invalid regex returns an error; `Language::new`
-expects a valid glue regex and panics for an invalid developer-supplied pattern.
+Zero-width tokens are ignored. Invalid custom patterns return an error; if
+`Language::new` receives an invalid glue regex, glue composition is disabled.
 
 To extend a built-in, obtain `sunphase::languages::ja::language()`, append custom
 patterns to `.patterns`, and put it in `Parser.languages`. A caller-owned

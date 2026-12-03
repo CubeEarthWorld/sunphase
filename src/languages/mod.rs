@@ -24,10 +24,10 @@ pub mod zh;
 use crate::{Capture, Component};
 
 pub(crate) fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
+    if (s.len() != 2 && s.len() != 4) || !s.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    let y = crate::number(s)?;
+    let y: i32 = s.parse().ok()?;
     Some(if s.len() == 2 {
         if y >= 70 { 1900 + y } else { 2000 + y }
     } else {
@@ -36,7 +36,12 @@ pub(crate) fn parse_2_or_4_year(s: &str) -> Option<i32> {
 }
 
 pub(crate) fn parse_ap(m: Option<Capture<'_>>) -> Option<bool> {
-    m.map(|v| v.as_str().as_bytes()[0].eq_ignore_ascii_case(&b'p'))
+    m.and_then(|v| {
+        v.as_str()
+            .as_bytes()
+            .first()
+            .map(|b| b.eq_ignore_ascii_case(&b'p'))
+    })
 }
 
 pub(crate) fn valid_h_ap(h: i32, ap: Option<bool>) -> bool {
@@ -45,6 +50,19 @@ pub(crate) fn valid_h_ap(h: i32, ap: Option<bool>) -> bool {
         Some(false) => (0..=12).contains(&h),
         None => (0..24).contains(&h),
     }
+}
+
+pub(crate) fn cap_triple<'t>(
+    c: &crate::Captures<'t>,
+    a: &str,
+    b: &str,
+    d: &str,
+) -> Option<(&'t str, &'t str, &'t str)> {
+    Some((
+        c.name(a)?.as_str(),
+        c.name(b)?.as_str(),
+        c.name(d)?.as_str(),
+    ))
 }
 
 pub(crate) fn invalid_date_sentinel() -> Vec<Component> {

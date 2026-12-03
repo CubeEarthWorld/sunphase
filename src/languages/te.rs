@@ -401,17 +401,7 @@ fn parse_te_unit(u: &str, value: i32) -> Option<Component> {
     }
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
+use super::parse_2_or_4_year;
 
 fn parse_te_ap(s: &str) -> Option<bool> {
     let trimmed = s.trim_start();

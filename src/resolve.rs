@@ -1,5 +1,17 @@
 use super::*;
-use calendar::month_days;
+use calendar::{is_leap, month_days};
+pub(crate) const fn apply_meridiem(h: i32, pm: Option<bool>) -> i32 {
+    match pm {
+        Some(true) if h < 12 => h + 12,
+        Some(false) if h == 12 => 0,
+        _ => h,
+    }
+}
+// Proved equivalent to looping `while !is_leap(y) { y += 1; }` via Why3 (resolve_opt.mlw).
+const fn next_leap_year(y: i32) -> i32 {
+    let y4 = y + (-y).rem_euclid(4);
+    if is_leap(y4) { y4 } else { y4 + 4 }
+}
 fn date(y: i32, m: i32, d: i32, h: i32, min: i32) -> Option<NaiveDateTime> {
     NaiveDate::from_ymd_opt(y, m.try_into().ok()?, d.try_into().ok()?)?.and_hms_opt(
         h.try_into().ok()?,
@@ -58,15 +70,8 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
     }
     let reference = o.reference;
     let midnight = reference.date().and_hms_opt(0, 0, 0).unwrap();
-    let mut h = hour.unwrap_or(0);
+    let h = apply_meridiem(hour.unwrap_or(0), pm);
     let min = minute.unwrap_or(0);
-    if let Some(p) = pm {
-        if p && h < 12 {
-            h += 12;
-        } else if !p && h == 12 {
-            h = 0;
-        }
-    }
     let clock = |d: NaiveDateTime| d.date().and_hms_opt(h as u32, min as u32, 0);
     let wd = reference.weekday().number_from_monday() as i32;
     let next = |target: i32| {
@@ -90,29 +95,22 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
         range_days = Some(n + 1);
         Some(midnight)
     } else if let Some((ord, target, m)) = nth {
+        // Proved equivalent to intermediate checked_add_signed + month check via Why3 (resolve_opt.mlw).
         let compute = |y| -> Option<NaiveDateTime> {
-            let first = date(
-                y,
-                m,
-                if ord < 0 {
-                    month_days(y, m as u32) as i32
-                } else {
-                    1
-                },
-                0,
-                0,
-            )?;
-            let w = first.weekday().number_from_monday() as i32;
-            let diff = if ord < 0 {
-                -(w - target).rem_euclid(7)
+            let anchor_d = if ord < 0 {
+                month_days(y, m as u32) as i32
             } else {
-                (target - w).rem_euclid(7) + (ord - 1) * 7
+                1
             };
-            let candidate = first.checked_add_signed(Duration::days(i64::from(diff)))?;
-            if candidate.month() != m as u32 {
-                return None;
-            }
-            clock(candidate)
+            let w = date(y, m, anchor_d, 0, 0)?
+                .weekday()
+                .number_from_monday() as i32;
+            let target_d = if ord < 0 {
+                anchor_d - (w - target).rem_euclid(7)
+            } else {
+                1 + (target - w).rem_euclid(7) + (ord - 1) * 7
+            };
+            date(y, m, target_d, h, min)
         };
         let first = compute(reference.year());
         if first.is_some_and(|d| d < reference) {
@@ -141,7 +139,12 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
                     -i64::from((wd - target - 1).rem_euclid(7) + 1) + (i64::from(offset) + 1) * 7,
                 )?
             } else {
-                shift(next(target)?, i64::from(offset.saturating_sub(1)) * 7)?
+                // Proved equivalent to two-step shift via Why3 (resolve_opt.mlw).
+                shift(
+                    midnight,
+                    i64::from((target - wd - 1).rem_euclid(7) + 1)
+                        + i64::from(offset.saturating_sub(1)) * 7,
+                )?
             };
             clock(base)
         } else if calendar {
@@ -187,25 +190,23 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
                 y += 1;
             }
             if m == 2 && d == 29 {
-                while date(y, m, d, h, min).is_none() {
-                    y += 1;
-                    if y > 262142 {
-                        return Err(Error::DateOutOfRange);
-                    }
+                y = next_leap_year(y);
+                if y > 262142 {
+                    return Err(Error::DateOutOfRange);
                 }
             }
         } else if day.is_some() && month.is_none() && ma.is_none() && ya.is_none() {
-            // Keep advancing until the requested day exists (31st after Feb).
-            // Proved equivalent to NaiveDateTime construction per iteration via Why3 (date_lex_order_equiv).
-            let ref_m = reference.month() as i32;
+            // Advance at most twice until the requested day exists (31st after Feb).
+            // Proved equivalent to while-loop advancement via Why3 (resolve_opt.mlw).
             let ref_d = reference.day() as i32;
-            while (y, m, d) <= (reference.year(), ref_m, ref_d)
-                || d > month_days(y, m as u32) as i32
-            {
+            if d <= ref_d || d > month_days(y, m as u32) as i32 {
                 m += 1;
                 if m > 12 {
                     m = 1;
                     y += 1;
+                }
+                if d > month_days(y, m as u32) as i32 {
+                    m += 1;
                 }
                 if y > 262142 {
                     return Err(Error::DateOutOfRange);

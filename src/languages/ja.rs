@@ -39,9 +39,10 @@ fn opt_number(s: Option<&str>) -> Option<Option<i32>> {
 fn compute_nth_day(y: i32, m: i32, ord: i32, target: i32) -> Option<i32> {
     let month = u32::try_from(m).ok()?;
     if ord == -1 {
-        let last_d = (28..=31)
-            .rev()
-            .find(|&d| NaiveDate::from_ymd_opt(y, month, d as u32).is_some())?;
+        let last_d = crate::calendar::month_days(y, month) as i32;
+        if last_d == 0 {
+            return None;
+        }
         let last_w = NaiveDate::from_ymd_opt(y, month, last_d as u32)?
             .and_hms_opt(0, 0, 0)?
             .weekday()
@@ -79,11 +80,7 @@ fn time_with_optional_before(
     }
     if before {
         let min = m.filter(|v| (1..60).contains(v))?;
-        let h24 = match pm {
-            Some(true) if h < 12 => h + 12,
-            Some(false) if h == 12 => 0,
-            _ => h,
-        };
+        let h24 = crate::resolve::apply_meridiem(h, pm);
         let new_h = (h24 - 1).rem_euclid(24);
         // If meridiem was already folded into h24, omit pm so resolve does not shift again.
         Some(Component::Time(new_h, Some(60 - min), None))

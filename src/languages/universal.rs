@@ -12,7 +12,7 @@ pub fn language() -> Language {
             ),
             Pattern::new(
                 "universal_rfc",
-                "[A-Za-z0-9_]{3}\\s+[A-Za-z0-9_]{3}\\s+[0-9]{1,2}\\s+[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\\s+GMT[+\\-][0-9]{4}(?:\\s*\\(.*\\))?",
+                "(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun)\\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\\s+[0-9]{1,2}\\s+[0-9]{4}\\s+[0-9]{2}:[0-9]{2}:[0-9]{2}\\s+GMT[+\\-][0-9]{4}(?:\\s*\\([^()\\r\\n]*\\))?",
                 &[],
                 &[],
             ),

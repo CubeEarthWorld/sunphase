@@ -243,25 +243,11 @@ fn parse_nth_ord(s: &str) -> Option<i32> {
     })
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
-
-#[derive(Clone, Copy)]
-enum ArzMeridiem {
-    Am,
-    Pm,
-    Night,
-    Midnight,
-}
+use super::ar::{
+    ArMeridiem as ArzMeridiem, apply_meridiem_to_24h, parse_offset_unit_norm, resolve_meridiem_pm,
+    valid_h_ap_with,
+};
+use super::{cap_triple, parse_2_or_4_year};
 
 fn classify_meridiem(raw: &str) -> Option<ArzMeridiem> {
     let low = raw.trim().to_ascii_lowercase();
@@ -293,81 +279,17 @@ fn classify_meridiem(raw: &str) -> Option<ArzMeridiem> {
     })
 }
 
-fn resolve_meridiem_pm(kind: ArzMeridiem, h: i32) -> bool {
-    match kind {
-        ArzMeridiem::Am | ArzMeridiem::Midnight => false,
-        ArzMeridiem::Pm => true,
-        // 1..=4 بالليل means 1-4 AM; 5..=11 بالليل means 5-11 PM; 12 بالليل means midnight.
-        ArzMeridiem::Night => (5..=11).contains(&h),
-    }
-}
-
 fn valid_h_ap(
     h: i32,
     ap: Option<ArzMeridiem>,
     has_prefix_or_colon: bool,
     raw_ap: Option<&str>,
 ) -> bool {
-    if !(0..24).contains(&h) {
-        return false;
-    }
-    if let Some(ap_str) = raw_ap {
-        let norm = normalize_arz(ap_str.trim())
-            .trim_end_matches('.')
-            .to_string();
-        if matches!(norm.as_str(), "ص" | "م") && !has_prefix_or_colon && !(1..=12).contains(&h) {
-            return false;
-        }
-    }
-    match ap {
-        Some(ArzMeridiem::Am) => (0..=12).contains(&h),
-        Some(ArzMeridiem::Midnight) => h == 12 || h == 0,
-        Some(ArzMeridiem::Night) => (1..=12).contains(&h),
-        Some(ArzMeridiem::Pm) => (1..=23).contains(&h),
-        None => true,
-    }
-}
-
-fn apply_meridiem_to_24h(h: i32, kind: ArzMeridiem) -> i32 {
-    let pm = resolve_meridiem_pm(kind, h);
-    if pm && h < 12 {
-        h + 12
-    } else if !pm && h == 12 {
-        0
-    } else {
-        h
-    }
+    valid_h_ap_with(h, ap, has_prefix_or_colon, raw_ap, normalize_arz)
 }
 
 fn parse_offset_unit(unit: &str, val: i32) -> Option<Component> {
-    let norm = normalize_arz(unit.trim());
-    Some(match norm.as_str() {
-        "يوم" | "يوما" | "يومان" | "يومين" | "ايام" => {
-            Component::RelativeDay(val)
-        }
-        "اسبوع" | "اسبوعا" | "اسبوعان" | "اسبوعين" | "اسابيع" => {
-            Component::Week(val, false)
-        }
-        "شهر" | "شهرا" | "شهران" | "شهرين" | "اشهر" | "شهور" => {
-            Component::MonthOffset(val)
-        }
-        "سنه" | "سنتان" | "سنتين" | "سنوات" | "سنين" | "عام" | "عاما" | "عامان" | "عامين"
-        | "اعوام" => Component::YearOffset(val),
-        _ => return None,
-    })
-}
-
-fn cap_triple<'t>(
-    c: &crate::Captures<'t>,
-    a: &str,
-    b: &str,
-    d: &str,
-) -> Option<(&'t str, &'t str, &'t str)> {
-    Some((
-        c.name(a)?.as_str(),
-        c.name(b)?.as_str(),
-        c.name(d)?.as_str(),
-    ))
+    parse_offset_unit_norm(&normalize_arz(unit.trim()), val)
 }
 
 fn strip_minute_unit(s: &str) -> &str {

@@ -1,3 +1,12 @@
+# 2.1.0 (2026-12-03)
+- Replace `ISO` regex and triple-parsing in `NaiveDateTime::parse` with a pure-ASCII byte parser (13.5x faster, supports unsigned 5-6 digit years, removes `LazyLock<Regex>`).
+- Prefilter pattern scans with `Regex::find_at` before `captures_at` and fast-path unguarded word-table patterns, cutting per-call heap allocations by 80-99% and speeding up parsing by 1.4x-3.7x.
+- Fix greedy `.*` and unvalidated weekday in `universal_rfc`, preventing cross-line match swallowing and quadratic scans.
+- Skip contiguous CJK numeral runs in `parse_impl`, eliminating quadratic scans and rejecting invalid kanji-number suffixes (`九九月`, `百五日`, `五十時`).
+- Spill `range = true` overlap checks past 8 matches to a `BTreeMap` for $O(N \log N)$ scaling on large documents.
+- Apply Why3-verified (21/21 Z3 goals) optimizations: closed-form `is_leap`/`month_days`, O(1) `next_leap_year` and day-only rollover, direct `nth` day arithmetic, branchless `VALID_SLOTS` LUT, `normalize` ASCII fast path, and byte-level `utf16_len`.
+- Remove ~110 lines of unreachable legacy `build()` arms, deduplicate shared helpers across language modules (`ar`/`arz`, `parse_2_or_4_year`, `cap_triple`, `parse_ap`), and exclude `tests/**` from packaged crate `include` (-822 KB).
+
 # 2.0.0 (2026-12-03)
 - Add 14 built-in languages (`ar`, `fr`, `bn`, `pt`, `id`, `ur`, `de`, `pcm`, `arz`, `mr`, `vi`, `te`, `sw`, `ha`), bringing total built-in coverage to 21 languages plus `universal`.
 - Generalize input digit normalization and `remap_span` for fullwidth, Arabic-Indic, Extended Arabic-Indic, Devanagari, Bengali, and Telugu digits.

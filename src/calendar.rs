@@ -1,12 +1,7 @@
 //! Checked microsecond wall clocks backed by Chrono's Gregorian calendar.
 pub(crate) use chrono::Duration;
 use chrono::{Datelike, Timelike};
-use std::{fmt, str::FromStr, sync::LazyLock};
-
-static ISO: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(r"\A[+-]?[0-9]{4,6}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-](?:[01][0-9]|2[0-3]):?[0-5][0-9])?\z")
-        .expect("ISO input shape")
-});
+use std::{fmt, str::FromStr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct NaiveDate(chrono::NaiveDate);
@@ -22,8 +17,18 @@ impl fmt::Display for DateError {
 }
 impl std::error::Error for DateError {}
 
-pub(crate) fn month_days(y: i32, m: u32) -> u32 {
-    chrono::NaiveDate::from_ymd_opt(y, m, 1).map_or(0, |d| u32::from(d.num_days_in_month()))
+// Proved equivalent to chrono's Gregorian leap-year and month-day rules via Why3 (calendar_opt.mlw).
+pub(crate) const fn is_leap(y: i32) -> bool {
+    y % 4 == 0 && (y % 100 != 0 || y % 400 == 0)
+}
+pub(crate) const fn month_days(y: i32, m: u32) -> u32 {
+    if m == 2 {
+        28 + is_leap(y) as u32
+    } else if m >= 1 && m <= 12 {
+        30 + ((m + (m >> 3)) & 1)
+    } else {
+        0
+    }
 }
 impl NaiveDate {
     pub fn from_ymd_opt(y: i32, m: u32, d: u32) -> Option<Self> {
@@ -103,39 +108,126 @@ impl NaiveDateTime {
         Self::checked(self.0.checked_add_signed(d)?)
     }
     pub fn parse(s: &str) -> Result<Self, DateError> {
-        if !ISO.is_match(s) {
+        let b = s.as_bytes();
+        let mut i = 0;
+        let neg = match b.first() {
+            Some(b'-') => {
+                i = 1;
+                true
+            }
+            Some(b'+') => {
+                i = 1;
+                false
+            }
+            _ => false,
+        };
+        let y_start = i;
+        let mut y: i32 = 0;
+        while i < b.len() && b[i].is_ascii_digit() && i - y_start < 6 {
+            y = y * 10 + i32::from(b[i] - b'0');
+            i += 1;
+        }
+        if !(4..=6).contains(&(i - y_start)) || i + 15 > b.len() {
             return Err(DateError);
         }
-        let (sep_idx, sep) = if let Some(i) = s.find('T') {
-            (i, 'T')
-        } else {
-            (s.find(' ').ok_or(DateError)?, ' ')
-        };
-        let has_zone = s.ends_with('Z') || s[sep_idx + 1..].contains(['+', '-']);
-        if has_zone {
-            let fmt = if sep == 'T' {
-                "%Y-%m-%dT%H:%M:%S%.f%#z"
+        if neg {
+            y = -y;
+        }
+        let d2 = |p: usize| -> Result<u32, DateError> {
+            let (a, c) = (b[p], b[p + 1]);
+            if a.is_ascii_digit() && c.is_ascii_digit() {
+                Ok(u32::from(a - b'0') * 10 + u32::from(c - b'0'))
             } else {
-                "%Y-%m-%d %H:%M:%S%.f%#z"
-            };
-            let value = chrono::DateTime::parse_from_str(s, fmt).map_err(|_| DateError)?;
-            // Reject leap seconds before an offset could normalize them away.
-            if value.nanosecond() >= 1_000_000_000 {
+                Err(DateError)
+            }
+        };
+        if b[i] != b'-'
+            || b[i + 3] != b'-'
+            || !matches!(b[i + 6], b'T' | b' ')
+            || b[i + 9] != b':'
+            || b[i + 12] != b':'
+        {
+            return Err(DateError);
+        }
+        let (m, d, h, min, sec) = (
+            d2(i + 1)?,
+            d2(i + 4)?,
+            d2(i + 7)?,
+            d2(i + 10)?,
+            d2(i + 13)?,
+        );
+        i += 15;
+        let mut micros = 0u32;
+        if i < b.len() && b[i] == b'.' {
+            i += 1;
+            let f_start = i;
+            let mut scale = 100_000u32;
+            while i < b.len() && b[i].is_ascii_digit() {
+                if scale > 0 {
+                    micros += u32::from(b[i] - b'0') * scale;
+                    scale /= 10;
+                }
+                i += 1;
+            }
+            if i == f_start {
                 return Err(DateError);
             }
-            Self::checked(value.naive_utc()).ok_or(DateError)
+        }
+        let mut offset_secs = 0i64;
+        if i < b.len() {
+            match b[i] {
+                b'Z' => i += 1,
+                b'+' | b'-' => {
+                    let sign = if b[i] == b'-' { -1i64 } else { 1i64 };
+                    i += 1;
+                    if i + 2 > b.len() {
+                        return Err(DateError);
+                    }
+                    let oh = d2(i)?;
+                    i += 2;
+                    if i < b.len() && b[i] == b':' {
+                        i += 1;
+                    }
+                    if i + 2 > b.len() {
+                        return Err(DateError);
+                    }
+                    let om = d2(i)?;
+                    i += 2;
+                    if oh >= 24 || om >= 60 {
+                        return Err(DateError);
+                    }
+                    offset_secs = sign * (i64::from(oh) * 3600 + i64::from(om) * 60);
+                }
+                _ => return Err(DateError),
+            }
+        }
+        if i != b.len() {
+            return Err(DateError);
+        }
+        let date = NaiveDate::from_ymd_opt(y, m, d).ok_or(DateError)?;
+        let dt = date
+            .0
+            .and_hms_micro_opt(h, min, sec, micros)
+            .ok_or(DateError)?;
+        if offset_secs != 0 {
+            Self::checked(
+                dt.checked_add_signed(Duration::seconds(-offset_secs))
+                    .ok_or(DateError)?,
+            )
+            .ok_or(DateError)
         } else {
-            let fmt = if sep == 'T' {
-                "%Y-%m-%dT%H:%M:%S%.f"
-            } else {
-                "%Y-%m-%d %H:%M:%S%.f"
-            };
-            let value = chrono::NaiveDateTime::parse_from_str(s, fmt).map_err(|_| DateError)?;
-            Self::checked(value).ok_or(DateError)
+            Ok(Self(dt))
         }
     }
     pub fn to_iso8601(self) -> String {
-        self.to_string().replacen(' ', "T", 1)
+        use fmt::Write;
+        let mut s = String::with_capacity(26);
+        let _ = write!(s, "{}", self.0.format("%Y-%m-%dT%H:%M:%S"));
+        let micros = self.0.nanosecond() / 1000;
+        if micros != 0 {
+            let _ = write!(s, ".{micros:06}");
+        }
+        s
     }
     /// Format as RFC 3339 with a `+00:00` offset (valid RFC 3339 for years `0000..=9999`).
     pub fn to_rfc3339(self) -> String {

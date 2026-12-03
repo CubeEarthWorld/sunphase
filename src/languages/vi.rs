@@ -1,5 +1,5 @@
 use super::invalid_date_sentinel;
-use crate::{Capture, Captures, Component, Language, Pattern};
+use crate::{Capture, Component, Language, Pattern};
 
 const VI_CHAR: &str = r"[0-9a-zA-Z\u{00C0}-\u{00D6}\u{00D8}-\u{00F6}\u{00F8}-\u{024F}\u{0300}-\u{036F}\u{1E00}-\u{1EFF}]";
 const DATE_GUARD0: &str = r"[0-9./\-a-zA-Z\u{00C0}-\u{00D6}\u{00D8}-\u{00F6}\u{00F8}-\u{024F}\u{0300}-\u{036F}\u{1E00}-\u{1EFF}]";
@@ -335,16 +335,10 @@ fn parse_vi_ord(s: &str) -> Option<i32> {
     })
 }
 
+use super::cap_triple as triple_group;
+
 fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    if s.len() == 2 {
-        Some(if y >= 70 { 1900 + y } else { 2000 + y })
-    } else {
-        (y >= 1).then_some(y)
-    }
+    super::parse_2_or_4_year(s).filter(|&y| y >= 1)
 }
 
 fn opt_num(m: Option<Capture<'_>>) -> Option<Option<i32>> {
@@ -352,19 +346,6 @@ fn opt_num(m: Option<Capture<'_>>) -> Option<Option<i32>> {
         Some(v) => Some(crate::number(v.as_str())?),
         None => None,
     })
-}
-
-fn triple_group<'t>(
-    c: &Captures<'t>,
-    a: &str,
-    b: &str,
-    d: &str,
-) -> Option<(&'t str, &'t str, &'t str)> {
-    Some((
-        c.name(a)?.as_str(),
-        c.name(b)?.as_str(),
-        c.name(d)?.as_str(),
-    ))
 }
 
 fn parse_ap(s: &str) -> Option<bool> {

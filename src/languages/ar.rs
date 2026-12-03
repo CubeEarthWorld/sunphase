@@ -220,20 +220,10 @@ fn parse_nth_ord(s: &str) -> Option<i32> {
     })
 }
 
-fn parse_2_or_4_year(s: &str) -> Option<i32> {
-    if s.len() != 2 && s.len() != 4 {
-        return None;
-    }
-    let y = crate::number(s)?;
-    Some(if s.len() == 2 {
-        if y >= 70 { 1900 + y } else { 2000 + y }
-    } else {
-        y
-    })
-}
+use super::{cap_triple, parse_2_or_4_year};
 
 #[derive(Clone, Copy)]
-enum ArMeridiem {
+pub(super) enum ArMeridiem {
     Am,
     Pm,
     Night,
@@ -266,7 +256,7 @@ fn classify_meridiem(raw: &str) -> Option<ArMeridiem> {
     })
 }
 
-fn resolve_meridiem_pm(kind: ArMeridiem, h: i32) -> bool {
+pub(super) fn resolve_meridiem_pm(kind: ArMeridiem, h: i32) -> bool {
     match kind {
         ArMeridiem::Am | ArMeridiem::Midnight => false,
         ArMeridiem::Pm => true,
@@ -274,20 +264,22 @@ fn resolve_meridiem_pm(kind: ArMeridiem, h: i32) -> bool {
     }
 }
 
-fn valid_h_ap(
+pub(super) fn valid_h_ap_with(
     h: i32,
     ap: Option<ArMeridiem>,
     has_prefix_or_colon: bool,
     raw_ap: Option<&str>,
+    norm_fn: fn(&str) -> String,
 ) -> bool {
     if !(0..24).contains(&h) {
         return false;
     }
     if let Some(ap_str) = raw_ap {
-        let norm = normalize_ar(ap_str.trim())
-            .trim_end_matches('.')
-            .to_string();
-        if matches!(norm.as_str(), "ص" | "م") && !has_prefix_or_colon && !(1..=12).contains(&h) {
+        let norm = norm_fn(ap_str.trim());
+        if matches!(norm.trim_end_matches('.'), "ص" | "م")
+            && !has_prefix_or_colon
+            && !(1..=12).contains(&h)
+        {
             return false;
         }
     }
@@ -300,20 +292,21 @@ fn valid_h_ap(
     }
 }
 
-fn apply_meridiem_to_24h(h: i32, kind: ArMeridiem) -> i32 {
-    let pm = resolve_meridiem_pm(kind, h);
-    if pm && h < 12 {
-        h + 12
-    } else if !pm && h == 12 {
-        0
-    } else {
-        h
-    }
+fn valid_h_ap(
+    h: i32,
+    ap: Option<ArMeridiem>,
+    has_prefix_or_colon: bool,
+    raw_ap: Option<&str>,
+) -> bool {
+    valid_h_ap_with(h, ap, has_prefix_or_colon, raw_ap, normalize_ar)
 }
 
-fn parse_offset_unit(unit: &str, val: i32) -> Option<Component> {
-    let norm = normalize_ar(unit.trim());
-    Some(match norm.as_str() {
+pub(super) fn apply_meridiem_to_24h(h: i32, kind: ArMeridiem) -> i32 {
+    crate::resolve::apply_meridiem(h, Some(resolve_meridiem_pm(kind, h)))
+}
+
+pub(super) fn parse_offset_unit_norm(norm: &str, val: i32) -> Option<Component> {
+    Some(match norm {
         "يوم" | "يوما" | "يومان" | "يومين" | "ايام" => {
             Component::RelativeDay(val)
         }
@@ -329,17 +322,8 @@ fn parse_offset_unit(unit: &str, val: i32) -> Option<Component> {
     })
 }
 
-fn cap_triple<'t>(
-    c: &crate::Captures<'t>,
-    a: &str,
-    b: &str,
-    d: &str,
-) -> Option<(&'t str, &'t str, &'t str)> {
-    Some((
-        c.name(a)?.as_str(),
-        c.name(b)?.as_str(),
-        c.name(d)?.as_str(),
-    ))
+fn parse_offset_unit(unit: &str, val: i32) -> Option<Component> {
+    parse_offset_unit_norm(&normalize_ar(unit.trim()), val)
 }
 
 fn parse_mod_minutes(s: &str) -> Option<(i32, i32)> {
