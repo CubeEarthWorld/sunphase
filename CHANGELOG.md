@@ -5,7 +5,8 @@
 - Skip contiguous CJK numeral runs in `parse_impl`, eliminating quadratic scans and rejecting invalid kanji-number suffixes (`九九月`, `百五日`, `五十時`).
 - Spill `range = true` overlap checks past 8 matches to a `BTreeMap` for $O(N \log N)$ scaling on large documents.
 - Apply Why3-verified (21/21 Z3 goals) optimizations: closed-form `is_leap`/`month_days`, O(1) `next_leap_year` and day-only rollover, direct `nth` day arithmetic, branchless `VALID_SLOTS` LUT, `normalize` ASCII fast path, and byte-level `utf16_len`.
-- Remove ~110 lines of unreachable legacy `build()` arms, deduplicate shared helpers across language modules (`ar`/`arz`, `parse_2_or_4_year`, `cap_triple`, `parse_ap`), and exclude `tests/**` from packaged crate `include` (-822 KB).
+- Remove ~110 lines of unreachable legacy `build()` arms, deduplicate shared helpers across language modules (`ar`/`arz`, `parse_2_or_4_year`, `cap_triple`, `parse_ap`, `invalid_date_sentinel`), and exclude `tests/**` from packaged crate `include` (-822 KB).
+- Strengthen static checks: `#![forbid(unsafe_code)]`, `[lints.rust]`/`[lints.clippy]`, compile-time `const` calendar assertions, static invariant tests across all 22 languages / 617 patterns, and CI `clippy --no-default-features` + `cargo doc -D warnings`.
 
 # 2.0.0 (2026-12-03)
 - Add 14 built-in languages (`ar`, `fr`, `bn`, `pt`, `id`, `ur`, `de`, `pcm`, `arz`, `mr`, `vi`, `te`, `sw`, `ha`), bringing total built-in coverage to 21 languages plus `universal`.

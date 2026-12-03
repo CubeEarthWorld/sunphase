@@ -408,7 +408,7 @@ pub fn language() -> Language {
                     let m = lookup_month(c.name("m")?.as_str())?;
                     if !(1..=31).contains(&d) {
                         // Consume invalid "<day> <month>" so bare month fallback does not fire.
-                        return Some(vec![Component::Month(2), Component::Day(30)]);
+                        return Some(super::invalid_date_sentinel());
                     }
                     let mut out = vec![Component::Month(m), Component::Day(d)];
                     if let Some(ym) = c.name("y") {
@@ -439,7 +439,7 @@ pub fn language() -> Language {
                     let m = lookup_month(c.name("m")?.as_str())?;
                     let d = crate::number(c.name("d")?.as_str())?;
                     if !(1..=31).contains(&d) {
-                        return Some(vec![Component::Month(2), Component::Day(30)]);
+                        return Some(super::invalid_date_sentinel());
                     }
                     let mut out = vec![Component::Month(m), Component::Day(d)];
                     if let Some(ym) = c.name("y") {

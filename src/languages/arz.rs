@@ -75,17 +75,7 @@ fn arz_w(spec: &str) -> String {
 
 /// Builds a non-capturing alternation sorted longest-first so longer variants always win.
 fn arz_alt(items: &[&str]) -> String {
-    let mut sorted: Vec<&str> = items.to_vec();
-    sorted.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
-    let mut out = String::from("(?:");
-    for (i, item) in sorted.iter().enumerate() {
-        if i > 0 {
-            out.push('|');
-        }
-        out.push_str(&arz_w(item));
-    }
-    out.push(')');
-    out
+    super::ar::build_alt(items, arz_w)
 }
 
 fn normalize_arz(s: &str) -> String {

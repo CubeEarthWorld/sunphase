@@ -30,6 +30,13 @@ pub(crate) const fn month_days(y: i32, m: u32) -> u32 {
         0
     }
 }
+const _: () = {
+    assert!(is_leap(2000) && !is_leap(1900) && is_leap(2024) && !is_leap(2025) && is_leap(0));
+    assert!(month_days(2024, 2) == 29 && month_days(2025, 2) == 28);
+    assert!(month_days(2025, 1) == 31 && month_days(2025, 4) == 30 && month_days(2025, 7) == 31);
+    assert!(month_days(2025, 8) == 31 && month_days(2025, 12) == 31 && month_days(2025, 0) == 0);
+    assert!(month_days(2025, 13) == 0);
+};
 impl NaiveDate {
     pub fn from_ymd_opt(y: i32, m: u32, d: u32) -> Option<Self> {
         if !(-262142..=262142).contains(&y) {
@@ -149,13 +156,7 @@ impl NaiveDateTime {
         {
             return Err(DateError);
         }
-        let (m, d, h, min, sec) = (
-            d2(i + 1)?,
-            d2(i + 4)?,
-            d2(i + 7)?,
-            d2(i + 10)?,
-            d2(i + 13)?,
-        );
+        let (m, d, h, min, sec) = (d2(i + 1)?, d2(i + 4)?, d2(i + 7)?, d2(i + 10)?, d2(i + 13)?);
         i += 15;
         let mut micros = 0u32;
         if i < b.len() && b[i] == b'.' {

@@ -224,7 +224,10 @@ fn long_accepted_matches_and_many_disjoint_matches() {
     );
     for invalid_kanji in ["九九月", "百五日", "五十時"] {
         assert!(
-            Parser::default().parse(invalid_kanji, &o).unwrap().is_empty(),
+            Parser::default()
+                .parse(invalid_kanji, &o)
+                .unwrap()
+                .is_empty(),
             "{invalid_kanji}"
         );
     }

@@ -24,4 +24,6 @@ jobs:
       - run: cargo tree --offline --locked
       - run: cargo build --offline --locked
       - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo clippy --all-targets --no-default-features --locked -- -D warnings
+      - run: RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --offline --locked
       - run: cargo check --locked --target wasm32-unknown-unknown

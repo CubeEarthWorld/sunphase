@@ -15,7 +15,7 @@ type Case = (
     i32,
     &'static [Expected],
 );
-pub const CASES: &[Case] = &[
+pub(crate) const CASES: &[Case] = &[
     (
         "오늘",
         "2025-02-08T11:05:00.000",

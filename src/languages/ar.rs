@@ -58,8 +58,7 @@ fn ar_w(spec: &str) -> String {
     out
 }
 
-/// Builds a non-capturing alternation sorted longest-first so longer variants always win.
-fn ar_alt(items: &[&str]) -> String {
+pub(super) fn build_alt(items: &[&str], expand: fn(&str) -> String) -> String {
     let mut sorted: Vec<&str> = items.to_vec();
     sorted.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
     let mut out = String::from("(?:");
@@ -67,10 +66,15 @@ fn ar_alt(items: &[&str]) -> String {
         if i > 0 {
             out.push('|');
         }
-        out.push_str(&ar_w(item));
+        out.push_str(&expand(item));
     }
     out.push(')');
     out
+}
+
+/// Builds a non-capturing alternation sorted longest-first so longer variants always win.
+fn ar_alt(items: &[&str]) -> String {
+    build_alt(items, ar_w)
 }
 
 fn normalize_ar(s: &str) -> String {
@@ -1010,11 +1014,7 @@ pub fn language() -> Language {
                 |c, _| {
                     let d = parse_ar_num(c.name("d")?.as_str())?;
                     if !(1..=31).contains(&d) {
-                        return Some(vec![
-                            Component::Year(2025),
-                            Component::Month(2),
-                            Component::Day(30),
-                        ]);
+                        return Some(super::invalid_date_sentinel());
                     }
                     let m = lookup_month(c.name("m")?.as_str())?;
                     let mut out = vec![Component::Month(m), Component::Day(d)];

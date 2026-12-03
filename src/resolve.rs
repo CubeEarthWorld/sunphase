@@ -102,9 +102,7 @@ pub(super) fn resolve(e: &Expression, o: &Options<'_>) -> Result<Option<Match>, 
             } else {
                 1
             };
-            let w = date(y, m, anchor_d, 0, 0)?
-                .weekday()
-                .number_from_monday() as i32;
+            let w = date(y, m, anchor_d, 0, 0)?.weekday().number_from_monday() as i32;
             let target_d = if ord < 0 {
                 anchor_d - (w - target).rem_euclid(7)
             } else {

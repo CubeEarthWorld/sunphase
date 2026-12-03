@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #![doc = include_str!("../README.md")]
 //! Multilingual component recognition, composition and calendar resolution.
 //! Compile a [`Parser`] once and reuse it. Dates are timezone-free wall clocks;
@@ -560,28 +561,26 @@ impl Parser {
                         {
                             continue;
                         }
-                        let cs = if !p.words.is_empty()
-                            && p.guards.is_empty()
-                            && p.builder.is_none()
-                        {
-                            let raw0 = m.as_str();
-                            p.words
-                                .iter()
-                                .find(|(w, _)| eq_word(raw0, w))
-                                .map(|(_, cs)| CompVec::from_slice(cs))
-                        } else {
-                            let Some(c) = p.regex.captures_at(&normalized, m.start()) else {
-                                continue;
-                            };
-                            if !p.accepts(&c, &normalized) {
-                                continue;
-                            }
-                            if let Some(b) = p.builder {
-                                b(&c, options.reference).map(CompVec::from_vec)
+                        let cs =
+                            if !p.words.is_empty() && p.guards.is_empty() && p.builder.is_none() {
+                                let raw0 = m.as_str();
+                                p.words
+                                    .iter()
+                                    .find(|(w, _)| eq_word(raw0, w))
+                                    .map(|(_, cs)| CompVec::from_slice(cs))
                             } else {
-                                build(lang, p, &c, options.reference)
-                            }
-                        };
+                                let Some(c) = p.regex.captures_at(&normalized, m.start()) else {
+                                    continue;
+                                };
+                                if !p.accepts(&c, &normalized) {
+                                    continue;
+                                }
+                                if let Some(b) = p.builder {
+                                    b(&c, options.reference).map(CompVec::from_vec)
+                                } else {
+                                    build(lang, p, &c, options.reference)
+                                }
+                            };
                         if let Some(cs) =
                             cs.filter(|cs| !cs.is_empty() && cs.iter().all(|c| c.valid()))
                         {
@@ -726,7 +725,19 @@ impl Parser {
 fn is_cjk_numeral(c: char) -> bool {
     matches!(
         c,
-        '〇' | '零' | '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十' | '百' | '千'
+        '〇' | '零'
+            | '一'
+            | '二'
+            | '三'
+            | '四'
+            | '五'
+            | '六'
+            | '七'
+            | '八'
+            | '九'
+            | '十'
+            | '百'
+            | '千'
     )
 }
 fn normalize_digit(c: char) -> Option<char> {
@@ -946,4 +957,124 @@ fn build(
         }
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod static_tests {
+    use super::*;
+    use chrono::Datelike;
+    use std::collections::HashSet;
+
+    #[test]
+    fn builtin_languages_and_patterns_satisfy_invariants() {
+        const LIVE_BUILD_KINDS: &[&str] = &[
+            "colonTime",
+            "year",
+            "month",
+            "day",
+            "ordinalDay",
+            "dayOnly",
+            "baje",
+            "offsetAhead",
+            "offsetAgo",
+            "offset",
+            "nextLastWeekday",
+            "weekAnchor",
+            "monthAnchor",
+            "yearAnchor",
+            "dayMonth",
+            "dotDate",
+            "date",
+            "special",
+            "iso",
+            "rfc",
+        ];
+
+        assert_eq!(BUILTIN_CODES.len(), BUILTINS.len());
+        let mut seen_codes = HashSet::new();
+        for (&code, lazy_lang) in BUILTIN_CODES.iter().zip(BUILTINS.iter()) {
+            assert!(seen_codes.insert(code), "duplicate language code: {code}");
+            let lang = &**lazy_lang;
+            assert_eq!(lang.code, code);
+            assert!(!lang.patterns.is_empty(), "{code} has no patterns");
+
+            let mut seen_names = HashSet::new();
+            let prefix = format!("{code}_");
+            for p in &lang.patterns {
+                assert!(
+                    seen_names.insert(p.name),
+                    "duplicate pattern name: {}",
+                    p.name
+                );
+                assert!(
+                    p.name.starts_with(&prefix),
+                    "pattern {} missing prefix {prefix}",
+                    p.name
+                );
+                let src = p.regex.as_str();
+                assert!(
+                    !src.contains(".*") && !src.contains(".+"),
+                    "pattern {} contains greedy wildcard .* or .+: {src}",
+                    p.name
+                );
+                for &(w, cs) in p.words {
+                    assert!(!w.is_empty(), "empty word in {}", p.name);
+                    assert!(
+                        !cs.is_empty(),
+                        "empty components for word {w} in {}",
+                        p.name
+                    );
+                    assert!(
+                        cs.iter().all(|c| c.valid()),
+                        "invalid component for word {w} in {}",
+                        p.name
+                    );
+                }
+                if p.builder.is_none() && p.words.is_empty() {
+                    let kind = p
+                        .name
+                        .split_once('_')
+                        .expect("pattern name has underscore")
+                        .1;
+                    assert!(
+                        LIVE_BUILD_KINDS.contains(&kind),
+                        "pattern {} has unhandled build() kind: {kind}",
+                        p.name
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn valid_slots_lut_matches_reference_exhaustively() {
+        for s in 0u8..=u8::MAX {
+            let expected = (s & 207) == 207
+                || if s & 64 != 0 {
+                    s & !(64 | 16 | 32) == 0
+                } else if s & 128 != 0 {
+                    s & !(128 | 8 | 16 | 32) == 0
+                } else {
+                    true
+                };
+            let actual = (VALID_SLOTS[(s as usize) >> 6] >> (s & 63)) & 1 != 0;
+            assert_eq!(actual, expected, "VALID_SLOTS mismatch for slot mask {s}");
+        }
+    }
+
+    #[test]
+    fn month_days_matches_chrono_across_boundaries() {
+        for y in [
+            -262142, -400, -100, -4, -1, 0, 1, 1900, 2000, 2024, 2025, 2100, 2400, 262142,
+        ] {
+            for m in 1u32..=12 {
+                let expected = u32::from(
+                    chrono::NaiveDate::from_ymd_opt(y, m, 1)
+                        .unwrap()
+                        .num_days_in_month(),
+                );
+                assert_eq!(calendar::month_days(y, m), expected, "y={y} m={m}");
+            }
+        }
+    }
 }

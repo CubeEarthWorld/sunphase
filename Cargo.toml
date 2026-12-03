@@ -19,3 +19,17 @@ unicode-properties = ["regex/unicode"]
 [profile.release]
 lto = true
 codegen-units = 1
+
+[lints.rust]
+unsafe_code = "forbid"
+unreachable_pub = "warn"
+
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+mem_forget = "warn"
+rc_mutex = "warn"
+inefficient_to_string = "warn"
+needless_collect = "warn"
+map_unwrap_or = "warn"
